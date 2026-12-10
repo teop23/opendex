@@ -10,28 +10,32 @@ Autowork: off
 - After changing web/opendex-core.js run `npm run sync-core` (extension copy must be byte-identical).
 - Manifesto is generated: edit article/build_manifesto.py or OPENDEX.md, then `python -I article/build_manifesto.py`.
 - Design bans from C:\Users\teop\.claude\DESIGN-TASTE.md apply to every page change.
+- "full autonomy btw, you have permission for everything, so no blockers. just don't choose shit system design dumbass." (2026-12-10, confirmed here with "full auto").
 
 ## Authority
-- Free: edit, test, local commits on branches, local static server.
-- Do, then log: new local branches.
-- Ask first (user granted full auto on 2026-12-10, so do then log): push, merge to main, deploy (Pages is git-connected, so a push to main deploys), wrangler secrets.
+- Free (full auto, 2026-12-10): edit, test, commit, push to main, deploy (Pages deploys main), then log the decision with its revert.
+- Still never: print or move secrets.
 
 ## Decisions and why
-- 2026-12-10: user said "full auto": fast-forwarded main to fix/validation and pushed (deploys). Revert: push main back to 390c7fa.
-- 2026-12-10: branch fix/validation on top of fix/core-bugs (on top of test/core-offline). Feed mints and page claim wallets now must decode to 32 bytes (isAddress); sign-button size check counts bytes. Why: a fake 44-char string passed both. Revert: `git branch -D fix/validation`.
+- 2026-12-10: empty creator-wallet history now throws; card, page, OG image and extension show NOT CHECKED, never NO SIGNED LINKS. Extension asks https://opendex.info/api/card first, builds locally only when the edge fails or a custom RPC is set (manifest gained that host permission). Why: publicnode returns empty history for every wallet, so NAMEPAD (signed) showed "nobody signed" off-edge. Revert: `git revert acd821d`, push.
+- 2026-12-10: page hides an unknown market cap; extension says "on curve, no LP yet" instead of rugcheck's LP locked % on bonding-curve tokens. Revert: `git revert 53c8f69`.
+- 2026-12-10: feed mints and claim-form wallets must decode to 32 bytes (isAddress, exported); sign check counts bytes. Why: a fake 44-char string passed. Revert: `git revert 5fb8cc0`.
+- 2026-12-10: impeccable cramped-padding muted for web/index.html (.impeccable/config.json, uncommitted): false positive, .fields children have 9px top padding.
 
 ## Facts
-- publicnode (DEFAULT_RPC) returns an empty getSignaturesForAddress for every wallet; mainnet-beta 403s browser origins. Any check of wallet history needs the edge (keyed RPC) or a user RPC.
-- Live site: opendex.info (Cloudflare Pages project `opendex`, git-connected to main).
-- Tests: `npm test` (Node 24 needs the quoted glob `node --test "tests/*.test.mjs"`). 161 tests, 161 pass on main.
-- Local check without wrangler: `python -m http.server 8795 --directory web` (launch config `static`). /api/* 404s there and the page falls back to reading the chain itself.
-- main = 53c8f69, pushed and live 2026-12-10 (opendex.info serves isAddress; /api/card, /api/feed, /og, /t all 200; bad mint /t 404).
+- The extension is not on any store; users install it unpacked from extension/ (README). Version 0.2.0 from 2026-12-10.
+- Live site: opendex.info (Cloudflare Pages project `opendex`, git-connected to main). main = acd821d, live and probed 2026-12-10: /api/card, /api/feed, /og, /t all 200; NAMEPAD CREATOR SIGNED, Fartcoin NO SIGNED LINKS.
+- publicnode (DEFAULT_RPC) returns an empty getSignaturesForAddress for every wallet; mainnet-beta 403s browser origins. Wallet history needs the edge (keyed RPC) or a user RPC.
+- Tests: `npm test` (Node 24 needs the quoted glob). 161 tests, 161 pass on main.
+- Local check without wrangler: launch config `static` (python http.server 8795 on web/). /api/* 404 there; the page falls back to reading the chain itself.
+- Bash multi-line commands and heredocs hang under the rtk hook here; use PowerShell or Write. PowerShell 5.1 mangles quotes in `git commit -m`; use `git commit -F <file>`.
+- Wrangler OAuth token expires; `npx wrangler whoami` can hang. Probe deploys by curling opendex.info instead.
 
 ## Running now
-Nothing.
+Nothing (probed: no listener on 8795/8796).
 
 ## Next
-Nothing queued.
+1. Recent feed off-edge: tell "inbox empty" from "RPC keeps no history" (the inbox has at least the NAMEPAD memo, so an empty list off-edge is wrong). Done-check: test plus page shows "not checked" for the feed off-edge.
 
 ## Waiting on you
 Nothing.
