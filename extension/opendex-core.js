@@ -310,11 +310,14 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
       if (tx.meta && tx.meta.err) return { value: sig, ok: false, why: 'transaction failed' };
       const inner = ((tx.meta && tx.meta.innerInstructions) || []).flatMap((i) => i.instructions || []);
       const ixs = [...(tx.transaction.message.instructions || []), ...inner];
-      const burn = ixs.find((ix) => (ix.program === 'spl-token' || ix.program === 'spl-token-2022') && ix.parsed && /^burn/.test(ix.parsed.type || ''));
-      if (needBurn && !burn) return { value: sig, ok: false, why: 'no token burn in this transaction' };
+      const burns = ixs.filter((ix) => (ix.program === 'spl-token' || ix.program === 'spl-token-2022') && ix.parsed && /^burn/.test(ix.parsed.type || ''));
+      // raw base-unit amount as a string integer: `amount` on burn, `tokenAmount.amount` on burnChecked; compared as BigInt, never as a float
+      const rawAmount = (ix) => { const i = ix.parsed.info || {}; const a = i.amount != null ? i.amount : i.tokenAmount && i.tokenAmount.amount; return typeof a === 'string' && /^\d+$/.test(a) ? BigInt(a) : 0n; };
+      const burn = burns.find((ix) => rawAmount(ix) > 0n);
+      if (needBurn && !burn) return { value: sig, ok: false, why: burns.length ? 'token burn of zero in this transaction' : 'no token burn in this transaction' };
       const k0 = tx.transaction.message.accountKeys[0];
       const info = burn ? burn.parsed.info : null;
-      const amt = info ? (info.amount || (info.tokenAmount && info.tokenAmount.uiAmountString) || '') : '';
+      const amt = info ? ((info.tokenAmount && info.tokenAmount.uiAmountString) || info.amount || (info.tokenAmount && info.tokenAmount.amount) || '') : '';
       return {
         value: sig,
         ok: true,
