@@ -694,10 +694,16 @@ describe('feed: creator-signed true, false, unknown', () => {
     const [e] = await feed(RPC, 10);
     assert.equal(e.creatorOk, null);
   });
-  it('a token whose creator cannot be determined at all (Jupiter has no dev, no update authority) is unknown, not "not signed by the creator"', { todo: 'web/opendex-core.js:457: creatorOk = !!creator && creator === payer, so a missing creator becomes false. Pump.fun mints have a null update authority, so unindexed ones show as "not creator-signed" when the truth is "cannot tell". Should be null.' }, async () => {
+  it('a token whose creator cannot be determined at all (Jupiter has no dev, no update authority) is unknown, not "not signed by the creator"', async () => {
     useFake(inboxState([{ tx: memoTx(CREATOR, { mint: MINT }) }], { jupiter: jup({}), accounts: { [MINT]: mintAccount() } }));
     const [e] = await feed(RPC, 10);
     assert.equal(e.creatorOk, null);
+  });
+  it('Jupiter knows the token but has no dev, and the chain has no update authority: still unknown (null), not false', async () => {
+    useFake(inboxState([{ tx: memoTx(CREATOR, { mint: MINT }) }], { jupiter: jup({ [MINT]: {} }), accounts: { [MINT]: mintAccount() } }));
+    const [e] = await feed(RPC, 10);
+    assert.equal(e.creatorOk, null);
+    assert.equal(e.name, 'Name');
   });
   it('keeps newest-first order and gives each memo its own verdict', async () => {
     useFake(inboxState([
