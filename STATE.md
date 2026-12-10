@@ -21,16 +21,17 @@ Autowork: off
 - 2026-12-10: branch fix/validation on top of fix/core-bugs (on top of test/core-offline). Feed mints and page claim wallets now must decode to 32 bytes (isAddress); sign-button size check counts bytes. Why: a fake 44-char string passed both. Revert: `git branch -D fix/validation`.
 
 ## Facts
+- publicnode (DEFAULT_RPC) returns an empty getSignaturesForAddress for every wallet; mainnet-beta 403s browser origins. Any check of wallet history needs the edge (keyed RPC) or a user RPC.
 - Live site: opendex.info (Cloudflare Pages project `opendex`, git-connected to main).
-- Tests: `npm test` (Node 24 needs the quoted glob `node --test "tests/*.test.mjs"`). 157 tests, 157 pass on fix/validation.
+- Tests: `npm test` (Node 24 needs the quoted glob `node --test "tests/*.test.mjs"`). 161 tests, 161 pass on main.
 - Local check without wrangler: `python -m http.server 8795 --directory web` (launch config `static`). /api/* 404s there and the page falls back to reading the chain itself.
-- Branch stack, none pushed: main 390c7fa <- test/core-offline <- fix/core-bugs <- fix/validation 5fb8cc0.
+- main = 53c8f69, pushed and live 2026-12-10 (opendex.info serves isAddress; /api/card, /api/feed, /og, /t all 200; bad mint /t 404).
 
 ## Running now
 Nothing.
 
 ## Next
-1. Check the Cloudflare functions (/api/card, /api/feed, /og) on the live deploy.
+Nothing queued.
 
 ## Waiting on you
 Nothing.

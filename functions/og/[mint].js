@@ -42,8 +42,9 @@ const chip = (label, value, tone) =>
    </div>`;
 
 function html(s, img, mint) {
-  const tone = s.verdict === 'failed' ? C.bad : s.verdict === 'none' ? C.ink2 : C.acc;
+  const tone = s.verdict === 'failed' ? C.bad : s.verdict === 'none' || s.verdict === 'unchecked' ? C.ink2 : C.acc;
   const sub = s.verdict === 'failed' ? 'an on-chain claim in the creator memo does not check out'
+    : s.verdict === 'unchecked' ? 'the creator wallet history could not be read; signed links not checked'
     : s.verdict === 'verified' ? 'creator wallet published links and claims that check out on-chain'
     : s.verdict === 'signed' ? 'the deployer wallet signed its links; nothing else is vouched for'
     : 'no opendex memo from the creator wallet';
