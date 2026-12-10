@@ -302,7 +302,6 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
      a claim that points to a real burn/lock transaction is. A claim that fails verification is reported as such
      so readers can treat it as a skip flag. */
   const SIG_RE = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/;
-  const KEY_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
   const shortKey = (a) => (a ? String(a).slice(0, 4) + '…' + String(a).slice(-4) : '');
   async function verifyClaims(claims, dev, rpcUrl) {
     if (!claims || typeof claims !== 'object') return null;
@@ -338,7 +337,7 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
     };
     const acctClaim = async (addr) => {
       addr = String(addr);
-      if (!KEY_RE.test(addr)) return { value: addr, ok: false, why: 'not an address' };
+      if (!isAddress(addr)) return { value: addr, ok: false, why: 'not an address' };
       try {
         const a = await rpc(rpcUrl, 'getAccountInfo', [addr, { encoding: 'jsonParsed' }]);
         return a && a.value ? { value: addr, ok: true, why: 'account exists, owner ' + shortKey(a.value.owner) } : { value: addr, ok: false, why: 'account not found' };
@@ -351,7 +350,7 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
     if (claims.vesting) out.vesting = await acctClaim(claims.vesting);
     if (Array.isArray(claims.devWallets)) {
       out.devWallets = claims.devWallets.slice(0, 10).map((w) => {
-        const v = String(w), ok = KEY_RE.test(v);
+        const v = String(w), ok = isAddress(v);
         return { value: v, ok, why: ok ? 'self-declared' : 'not an address' };
       });
     }

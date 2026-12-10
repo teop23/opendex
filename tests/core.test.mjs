@@ -376,14 +376,18 @@ describe('verifyClaims: lpLock, vesting, dev wallets', () => {
     const out = await verifyWith({}, { devWallets: addr(30), lpLock: S, });
     assert.equal('devWallets' in out, false);
   });
-  it('a 44-character string that is base58 but not a 32-byte key is not accepted as a dev wallet', { todo: 'web/opendex-core.js:341 uses KEY_RE (length and alphabet only), not isAddress (32 bytes). "z" x 44 is shown as a self-declared wallet.' }, async () => {
+  it('a 44-character string that is base58 but not a 32-byte key is not accepted as a dev wallet', async () => {
     const out = await verifyWith({}, { devWallets: ['z'.repeat(44)] });
     assert.equal(out.devWallets[0].ok, false);
   });
-  it('a vesting address that is base58 but not a 32-byte key is rejected without an RPC call', { todo: 'web/opendex-core.js:328 uses KEY_RE, so a 44 x "z" string reaches getAccountInfo instead of being refused as not an address.' }, async () => {
+  it('a vesting address that is base58 but not a 32-byte key is rejected without an RPC call', async () => {
     const out = await verifyWith({ accounts: {} }, { vesting: 'z'.repeat(44) });
     assert.equal(out.vesting.why, 'not an address');
     assert.deepEqual(fake.rpcMethods, []);
+  });
+  it('the edges of 32 bytes: 32 x "1" (32 zero bytes) is a valid address, 33 x "1" is not', async () => {
+    const out = await verifyWith({}, { devWallets: ['1'.repeat(32), '1'.repeat(33)] });
+    assert.deepEqual(out.devWallets.map((w) => w.ok), [true, false]);
   });
 });
 
