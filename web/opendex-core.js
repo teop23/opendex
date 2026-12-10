@@ -74,14 +74,24 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
     throw lastErr || new Error('metadata unreachable');
   }
 
+  const HANDLE_LINK = {
+    twitter: { base: 'x.com', host: /^(www\.)?(x|twitter)\.com$/i },
+    telegram: { base: 't.me', host: /^(www\.)?(t|telegram)\.me$/i },
+  };
   const normalizeLink = (key, v) => {
     if (!v || typeof v !== 'string') return null;
     v = v.trim();
     if (!v) return null;
     if (!/^https?:\/\//i.test(v)) {
-      if (key === 'twitter') v = 'https://x.com/' + v.replace(/^@/, '');
-      else if (key === 'telegram') v = 'https://t.me/' + v.replace(/^@/, '');
-      else v = 'https://' + v;
+      const H = HANDLE_LINK[key];
+      if (H) {
+        // handle ("abc", "@abc") or host-prefixed ("x.com/abc", "www.twitter.com/abc"); anything else is dropped, never glued onto the base host
+        v = v.replace(/^@/, '');
+        const m = v.match(/^([A-Za-z0-9.-]+)\/+([^\s/][^\s]*)$/);
+        if (/^\w+$/.test(v)) v = 'https://' + H.base + '/' + v;
+        else if (m && H.host.test(m[1])) v = 'https://' + m[1].toLowerCase().replace(/^www\./, '') + '/' + m[2];
+        else return null;
+      } else v = 'https://' + v;
     }
     return v;
   };
@@ -94,7 +104,7 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
     }
     // Metaplex "extensions" / "properties" variants some launchpads use
     const ext = obj.extensions || obj.properties || {};
-    for (const k of SOCIAL_KEYS) if (!out[k] && ext[k]) out[k] = normalizeLink(k, ext[k]);
+    for (const k of SOCIAL_KEYS) { const v = !out[k] && ext[k] ? normalizeLink(k, ext[k]) : null; if (v) out[k] = v; }
     if (!out.website && obj.external_url) out.website = normalizeLink('website', obj.external_url);
     return out;
   };

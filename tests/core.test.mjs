@@ -141,10 +141,10 @@ describe('link normalising (pickSocials via feed): what a memo or metadata link 
   it('non-string values (number, object, array) are dropped', async () => {
     assert.deepEqual(await socialsOf({ website: 5, twitter: { a: 1 }, telegram: ['x'] }), {});
   });
-  it('a javascript: URL never comes out with a javascript: scheme, it is prefixed with https://', async () => {
+  it('a javascript: URL never comes out with a javascript: scheme: website gets https://, an X handle field drops it', async () => {
     const s = await socialsOf({ website: 'javascript:alert(1)', twitter: 'javascript:alert(2)' });
     assert.equal(s.website, 'https://javascript:alert(1)');
-    assert.equal(s.twitter, 'https://x.com/javascript:alert(2)');
+    assert.equal('twitter' in s, false); // not a handle and not an x.com link: dropped
   });
   it('mixed-case and padded javascript:/data: schemes are neutralised the same way', async () => {
     const s = await socialsOf({ website: '  JaVaScRiPt:alert(1)', github: '\tDATA:text/html,<script>alert(1)</script>', discord: 'vbscript:msgbox(1)' });
@@ -164,11 +164,28 @@ describe('link normalising (pickSocials via feed): what a memo or metadata link 
   it('other schemes such as ftp:// are not accepted as they are, they get https:// in front', async () => {
     assert.ok((await socialsOf({ website: 'ftp://example.com' })).website.startsWith('https://'));
   });
-  it('the twitter field given as x.com/handle without scheme becomes https://x.com/handle', { todo: 'web/opendex-core.js:82 prepends https://x.com/ to any scheme-less twitter value, so "x.com/abc" becomes "https://x.com/x.com/abc", a dead link that linkLabel still calls X' }, async () => {
+  it('the twitter field given as x.com/handle without scheme becomes https://x.com/handle', async () => {
     assert.equal((await socialsOf({ twitter: 'x.com/abc' })).twitter, 'https://x.com/abc');
   });
-  it('the telegram field given as t.me/name without scheme becomes https://t.me/name', { todo: 'web/opendex-core.js:83 same as twitter: "t.me/abc" becomes "https://t.me/t.me/abc"' }, async () => {
+  it('the telegram field given as t.me/name without scheme becomes https://t.me/name', async () => {
     assert.equal((await socialsOf({ telegram: 't.me/abc' })).telegram, 'https://t.me/abc');
+  });
+  it('host-prefixed and @ forms give one clean https URL on the right host', async () => {
+    const cases = [
+      ['twitter', 'www.x.com/abc', 'https://x.com/abc'],
+      ['twitter', 'twitter.com/abc', 'https://twitter.com/abc'],
+      ['twitter', '@x.com/abc', 'https://x.com/abc'],
+      ['twitter', 'X.COM/Abc/status/12', 'https://x.com/Abc/status/12'],
+      ['twitter', 'abc_1', 'https://x.com/abc_1'],
+      ['telegram', 'telegram.me/abc', 'https://telegram.me/abc'],
+      ['telegram', '@t.me/+inv', 'https://t.me/+inv'],
+    ];
+    for (const [k, v, want] of cases) { assert.equal((await socialsOf({ [k]: v }))[k], want, v); }
+  });
+  it('a value that is not a handle or a link on the right host is dropped, never glued onto x.com or t.me', async () => {
+    for (const [k, v] of [['twitter', 'evil.com/abc'], ['twitter', 'x.com'], ['twitter', 'x.com/'], ['twitter', 'a b'], ['telegram', 'x.com/abc'], ['telegram', 't.me.evil.com/abc'], ['telegram', 'abc/def']]) {
+      assert.equal(k in (await socialsOf({ [k]: v })), false, v);
+    }
   });
 });
 
