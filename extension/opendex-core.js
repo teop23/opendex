@@ -374,7 +374,7 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
         if (!memo || !memo.startsWith(MEMO_PREFIX)) continue;
         try {
           const body = JSON.parse(memo.slice(MEMO_PREFIX.length));
-          if (body.mint && mint && body.mint !== mint) continue; // memo is about another token of the same creator
+          if (mint && body.mint !== mint) continue; // memo must name this mint (README: the memo carries `mint`); one about another token, or none, is not applied
           return {
             mint: body.mint || mint || null,
             signer: payer, // fee payer; equals the creator wallet by construction (see the check above)

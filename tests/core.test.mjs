@@ -490,12 +490,12 @@ describe('creatorUpdate: a memo counts only when the creator wallet signed it', 
     });
     assert.equal(r.socials.twitter, 'https://x.com/mine');
   });
-  it('a memo with no mint field is taken for any mint of that creator (today); the README says the memo carries a mint', async () => {
+  it('a memo with no mint field is not applied to a token it does not name (the README memo format carries mint)', async () => {
     const r = await scan({ sigs: { [CREATOR]: [sigEntry(S1)] }, txs: { [S1]: memoTx(CREATOR, { twitter: '@nomint' }) } });
-    assert.equal(r.mint, MINT);
+    assert.equal(r, null);
   });
-  it('a memo with no mint field is not applied to a token it does not name', { todo: 'web/opendex-core.js:374 skips only when body.mint is present AND different. A memo without mint (valid JSON from any other writer) applies to every token of the creator wallet.' }, async () => {
-    const r = await scan({ sigs: { [CREATOR]: [sigEntry(S1)] }, txs: { [S1]: memoTx(CREATOR, { twitter: '@nomint' }) } });
+  it('an empty mint field counts as no mint: not applied', async () => {
+    const r = await scan({ sigs: { [CREATOR]: [sigEntry(S1)] }, txs: { [S1]: memoTx(CREATOR, { mint: '', twitter: '@nomint' }) } });
     assert.equal(r, null);
   });
   it('without a mint argument any mint in the memo is accepted', async () => {
