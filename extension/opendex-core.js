@@ -457,7 +457,7 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
             let creator = j && j.dev;
             if (!creator) { const c = await onChainRaw(body.mint, rpcUrl); creator = c.updateAuthority; entry.name = c.name; entry.symbol = c.symbol; }
             if (j) { entry.name = j.raw.name; entry.symbol = j.raw.symbol; entry.image = j.raw.icon; }
-            entry.creatorOk = !!creator && creator === payer;
+            entry.creatorOk = creator ? creator === payer : null; // no known creator: unknown, not "not the creator"
           } catch (e) {
             entry.creatorOk = null;
           }
