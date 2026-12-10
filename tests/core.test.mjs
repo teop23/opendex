@@ -770,6 +770,15 @@ describe('feed: which inbox transactions become entries', () => {
     ]));
     assert.deepEqual(await feed(RPC, 10, false), []);
   });
+  it('skips a mint that looks like base58 but does not decode to 32 bytes', async () => {
+    useFake(inboxState([
+      { tx: memoTx(CREATOR, { mint: 'z'.repeat(44) }) },
+      { tx: memoTx(CREATOR, { mint: '1'.repeat(33) }) },
+      { tx: memoTx(CREATOR, { mint: MINT }) },
+    ]));
+    const out = await feed(RPC, 10, false);
+    assert.deepEqual(out.map((e) => e.mint), [MINT]);
+  });
   it('skips a transaction the RPC cannot return and continues with the next', async () => {
     const st = inboxState([{ tx: null }, { tx: memoTx(CREATOR, { mint: MINT }) }]);
     useFake(st);
@@ -805,5 +814,17 @@ describe('feed: which inbox transactions become entries', () => {
     useFake(inboxState([{ tx: memoTx(CREATOR, { mint: MINT, claims: {} }) }]));
     const [e] = await feed(RPC, 10, false);
     assert.equal(e.hasClaims, true);
+  });
+});
+
+/* ------------------------------------------------------------------ isAddress (the page's claim form uses it) */
+describe('isAddress: the page checks claim wallets with the same rule as the reader', () => {
+  it('is exported', () => {
+    assert.equal(typeof OpenDex.isAddress, 'function');
+  });
+  it('accepts real 32-byte keys and refuses look-alikes', () => {
+    assert.equal(OpenDex.isAddress(CREATOR), true);
+    assert.equal(OpenDex.isAddress('1'.repeat(32)), true);
+    for (const s of ['z'.repeat(44), '1'.repeat(33), 'short', '', 'O'.repeat(44), CREATOR + ' ', null, 12345]) assert.equal(OpenDex.isAddress(s), false, String(s));
   });
 });
