@@ -643,7 +643,10 @@
     vesting: $('#u_vesting').value.trim(),
     devWallets: $('#u_devwallets').value.split(',').map((x) => x.trim()).filter(Boolean),
   });
-  const memoText = () => OpenDex.memoFor(socialsFromForm(), $('#u_note').value.trim(), claimsFromForm(), window.__card && window.__card.mint);
+  const memoText = () => {
+    try { return OpenDex.memoFor(socialsFromForm(), $('#u_note').value.trim(), claimsFromForm(), window.__card && window.__card.mint); }
+    catch (e) { if (e && e.text) return e.text; throw e; } // memoFor refuses an over-long memo; the preview and the length message below still need the text
+  };
   const SIG_OK = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/, ADDR_OK = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
   function claimProblems() {
     const bad = [];

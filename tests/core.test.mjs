@@ -85,9 +85,10 @@ describe('memoFor: building the memo text', () => {
     assert.doesNotThrow(() => parseMemo(memoFor({}, note, null, MINT)));
   });
 
-  it('a very long input does not crash and note stays at 280 characters', () => {
-    const m = memoFor({ website: 'https://e.com/' + 'x'.repeat(100000) }, 'n'.repeat(1e6), null, MINT);
-    assert.equal(parseMemo(m).note.length, 280);
+  it('a very long input does not crash: the note is cut to 280 characters and the memo is refused as too long, not truncated', () => {
+    assert.throws(() => memoFor({ website: 'https://e.com/' + 'x'.repeat(100000) }, 'n'.repeat(1e6), null, MINT), RangeError);
+    const m = parseMemo(memoFor({}, 'n'.repeat(1e6), null, MINT));
+    assert.equal(m.note.length, 280);
   });
 
   it('missing socials (undefined or null) means no links: the memo still builds', () => {
@@ -100,14 +101,23 @@ describe('memoFor: building the memo text', () => {
     assert.equal(m.claims.lpBurn, 'not-a-signature');
   });
 
-  it('the 566-byte limit is not applied by memoFor, the page enforces it (web/index.html)', () => {
-    const m = memoFor({ twitter: 'https://x.com/' + 'a'.repeat(300), website: 'https://e.com/' + 'b'.repeat(300) }, 'n'.repeat(280), null, MINT);
-    assert.ok(bytes(m) > 566);
+  it('a memo over 566 bytes is refused with a RangeError that carries the size and the text (the page uses both)', () => {
+    const args = [{ twitter: 'https://x.com/' + 'a'.repeat(300), website: 'https://e.com/' + 'b'.repeat(300) }, 'n'.repeat(280), null, MINT];
+    assert.throws(() => memoFor(...args), (e) => e instanceof RangeError && e.bytes > 566 && bytes(e.text) === e.bytes && /566/.test(e.message));
   });
 
-  it('memo text stays under 566 bytes, the single-transaction limit in the README', { todo: 'memoFor has no byte cap: the limit is only checked in web/index.html:682. A bot or another caller of memoFor can build a memo that cannot be sent.' }, () => {
-    const m = memoFor({ twitter: 'https://x.com/' + 'a'.repeat(300), website: 'https://e.com/' + 'b'.repeat(300) }, 'n'.repeat(280), null, MINT);
-    assert.ok(bytes(m) <= 566);
+  it('exactly 566 bytes is allowed, 567 is refused', () => {
+    const w = (n) => memoFor({ website: 'https://e.com/' + 'x'.repeat(n) }, '', null, MINT);
+    const n = 566 - bytes(w(0));
+    assert.equal(bytes(w(n)), 566);
+    assert.throws(() => w(n + 1), RangeError);
+  });
+
+  it('the limit counts UTF-8 bytes, not characters: a memo under 566 characters can still be refused', () => {
+    const w = (n) => memoFor({ website: 'https://e.com/' + 'é'.repeat(n) }, '', null, MINT);
+    const n = Math.floor((566 - bytes(w(0))) / 2) + 1; // 2 bytes each, so this is over by 1 or 2 bytes
+    assert.ok(n < 566);
+    assert.throws(() => w(n), RangeError);
   });
 });
 
