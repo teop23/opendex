@@ -647,7 +647,7 @@
     try { return OpenDex.memoFor(socialsFromForm(), $('#u_note').value.trim(), claimsFromForm(), window.__card && window.__card.mint); }
     catch (e) { if (e && e.text) return e.text; throw e; } // memoFor refuses an over-long memo; the preview and the length message below still need the text
   };
-  const SIG_OK = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/, ADDR_OK = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+  const SIG_OK = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/, ADDR_OK = { test: (s) => OpenDex.isAddress(s) }; // an address must decode to 32 bytes, the same rule the reader applies
   function claimProblems() {
     const bad = [];
     const mark = (sel, ok) => { $(sel).setAttribute('aria-invalid', ok ? 'false' : 'true'); if (!ok) bad.push(sel); };
@@ -711,7 +711,7 @@
       msg.className = '';
       if (!provider) { msg.className = 'err'; msg.innerHTML = 'No Solana wallet found in this browser. Install <a href="https://phantom.com/download" target="_blank" rel="noopener">Phantom</a>, or press copy memo and send it from the deployer wallet with any tool that can add an SPL Memo.'; return; }
       const memo = memoText();
-      if (memo.length > 566) { msg.className = 'err'; msg.textContent = 'memo too long for one transaction; shorten links or note'; return; }
+      if (new TextEncoder().encode(memo).length > OpenDex.MEMO_MAX_BYTES) { msg.className = 'err'; msg.textContent = 'memo too long for one transaction; shorten links or note'; return; } // bytes, not characters
       msg.textContent = 'loading web3…';
       const w3 = await loadWeb3();
       const card = window.__card;
