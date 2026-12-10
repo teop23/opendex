@@ -44,7 +44,7 @@
       ? `<span class="df-ok">on-chain socials</span> ${soc.map(([k, v]) => `<a href="${esc(v)}" target="_blank" rel="noopener nofollow">${esc(LABEL[k] || k)}</a>`).join('')}`
       : `<span class="df-bad">no socials in launch metadata</span>`);
     if (c.creator) {
-      const cl = c.creator.claims ? Object.entries(c.creator.claims).flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => ({ k, ...x }))) : [];
+      const cl = c.creator.claims ? Object.entries(c.creator.claims).flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => ({ k, ...x }))).filter((x) => x.ok === false || (x.ok === true && x.k !== 'devWallets')) : []; // dev wallets are self-declared, never verified
       const failed = cl.filter((x) => x.ok === false).length;
       items.push(`<span class="df-ok">creator-signed update</span> <a href="https://solscan.io/tx/${esc(c.creator.signature)}" target="_blank" rel="noopener">tx ${esc(short(c.creator.signature))}</a>` +
         (cl.length ? ` · claims ${cl.length - failed}/${cl.length} verified` + (failed ? ` <span class="df-bad">(${failed} FAILED: skip)</span>` : '') : ' <span class="df-muted">(links only, no on-chain claims)</span>'));
