@@ -328,8 +328,9 @@
 
     /* 1. verdict: what the creator wallet did. Never a safety rating. */
     const cl = (c.creator && c.creator.claims) || {};
-    const flat = Object.values(cl).flatMap((v) => Array.isArray(v) ? v : [v]);
-    const checked = flat.filter((x) => x.ok === true || x.ok === false);
+    // dev wallets are self-declared (ok:true only means the string is an address), so they never count as verified
+    const flat = Object.entries(cl).flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => ({ ...x, self: k === 'devWallets' })));
+    const checked = flat.filter((x) => x.ok === false || (x.ok === true && !x.self));
     const failN = checked.filter((x) => x.ok === false).length;
     let vKey, vText, vSub;
     if (!c.creator) { vKey = 'none'; vText = 'NO SIGNED LINKS'; vSub = c.creatorWallet ? 'No opendex memo from the deployer was found, which is true of most tokens. The links below are self-reported at launch.' : 'No deployer wallet is known, so no link can be verified.'; }
@@ -478,7 +479,7 @@
         const link = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(x.value) ? `https://solscan.io/tx/${esc(x.value)}` : `https://solscan.io/account/${esc(x.value)}`;
         return `<a href="${link}" target="_blank" rel="noopener">${esc(short(x.value))}</a>${x.why ? ' <span class="mute">' + esc(x.why) + '</span>' : ''}${x.byCreator === false ? ' <span class="bad">not sent by creator</span>' : ''}`;
       }).join('<br>');
-      const anyFail = arr.some((x) => x.ok === false), allOk = arr.length && arr.every((x) => x.ok === true);
+      const anyFail = arr.some((x) => x.ok === false), allOk = k !== 'devWallets' && arr.length && arr.every((x) => x.ok === true);
       const s = anyFail ? '<span class="bad">FAILED</span>' : allOk ? '<span class="ok">ok</span>' : '<span class="mute">self-declared</span>';
       out.push(row(NAME[k] || esc(k), d, s, true));
     }

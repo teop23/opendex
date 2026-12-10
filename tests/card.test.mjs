@@ -100,8 +100,18 @@ describe('functions/_lib/card.js: verdict', () => {
   it('all checked claims passing gives verified', () => {
     assert.equal(verdict({ creator: { claims: { lpBurn: claim(true), lpLock: claim(true) } } }).key, 'verified');
   });
-  it('dev wallets alone are self-declared and must not read as "verified on-chain"', { todo: 'functions/_lib/card.js:23-26: devWallets entries carry ok:true with why "self-declared"; verdict() counts them, so a memo with only devWallets gets key "verified" and the text "1/1 claims verified on-chain". The README says dev wallets are self-declared.' }, () => {
+  it('dev wallets alone are self-declared and must not read as "verified on-chain"', () => {
     const v = verdict({ creator: { claims: { devWallets: [{ value: addr(5), ok: true, why: 'self-declared' }] } } });
-    assert.notEqual(v.key, 'verified');
+    assert.equal(v.key, 'signed');
+    assert.ok(!/verified/.test(v.detail), v.detail);
+  });
+  it('dev wallets next to a verified claim are left out of the count: 1/1, not 2/2', () => {
+    const v = verdict({ creator: { claims: { lpBurn: claim(true), devWallets: [{ value: addr(5), ok: true, why: 'self-declared' }] } } });
+    assert.equal(v.key, 'verified');
+    assert.equal(v.detail, '1/1 claims verified on-chain');
+  });
+  it('a malformed dev wallet still counts as a failed claim', () => {
+    const v = verdict({ creator: { claims: { lpBurn: claim(true), devWallets: [{ value: 'nope', ok: false, why: 'not an address' }] } } });
+    assert.equal(v.key, 'failed');
   });
 });

@@ -22,8 +22,9 @@ export const short = (a) => (a ? String(a).slice(0, 4) + '…' + String(a).slice
 export function verdict(card) {
   const cr = card.creator;
   if (!cr) return { key: 'none', text: 'NO SIGNED LINKS', detail: 'creator has not published an opendex memo' };
-  const flat = Object.values(cr.claims || {}).flatMap((v) => (Array.isArray(v) ? v : [v]));
-  const checked = flat.filter((x) => x.ok === true || x.ok === false);
+  // dev wallets are self-declared (ok:true only means the string is an address), so they never count as verified
+  const flat = Object.entries(cr.claims || {}).flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => ({ ...x, self: k === 'devWallets' })));
+  const checked = flat.filter((x) => x.ok === false || (x.ok === true && !x.self));
   const failed = checked.filter((x) => x.ok === false).length;
   if (failed) return { key: 'failed', text: 'CLAIM FAILED', detail: `${failed} of ${checked.length} on-chain claims do not check out` };
   if (checked.length) return { key: 'verified', text: 'CREATOR SIGNED', detail: `${checked.length}/${checked.length} claims verified on-chain` };
