@@ -480,6 +480,7 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
   const CLAIM_KEYS = ['lpBurn', 'lpLock', 'vesting', 'devWallets'];
   const memoFor = (socials, note, claims, mint) => {
     const body = {};
+    socials = socials || {}; // missing socials means none
     if (mint) body.mint = mint;
     for (const k of SOCIAL_KEYS) if (socials[k]) body[k] = socials[k];
     if (note) body.note = String(note).slice(0, 280);

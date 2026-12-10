@@ -90,8 +90,9 @@ describe('memoFor: building the memo text', () => {
     assert.equal(parseMemo(m).note.length, 280);
   });
 
-  it('missing socials object throws (today): callers must pass {}', () => {
-    assert.throws(() => memoFor(undefined, '', null, MINT), TypeError);
+  it('missing socials (undefined or null) means no links: the memo still builds', () => {
+    assert.deepEqual(parseMemo(memoFor(undefined, '', null, MINT)), { mint: MINT });
+    assert.deepEqual(parseMemo(memoFor(null, 'hi', null, MINT)), { mint: MINT, note: 'hi' });
   });
 
   it('claim values are not validated by memoFor; the reader (verifyClaims) rejects them later', () => {
