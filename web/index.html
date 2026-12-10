@@ -353,7 +353,7 @@
     const copycat = r && r.risks.find((x) => /copycat|impersonat/i.test(x.name || ''));
     if (copycat) h.push(`<b class="bad">Rugcheck flags it as a copycat:</b> ${esc(copycat.desc || copycat.name)}.`);
     if (j && j.audit && j.audit.devMints >= 1000) h.push(`The deployer wallet has launched ${j.audit.devMints.toLocaleString('en-US')} tokens: a launch bot, so it says little about who is behind this one.`);
-    if (j && j.holders != null) h.push(`${j.holders.toLocaleString('en-US')} holder${j.holders === 1 ? '' : 's'}, ${fmtUsd(j.mcap)} market cap${j.firstPool ? ', ' + ago2(j.firstPool) + ' old' : ''}.`);
+    if (j && j.holders != null) h.push(`${j.holders.toLocaleString('en-US')} holder${j.holders === 1 ? '' : 's'}${j.mcap != null ? ', ' + fmtUsd(j.mcap) + ' market cap' : ''}${j.firstPool ? ', ' + ago2(j.firstPool) + ' old' : ''}.`);
 
     /* 3. numbers a trader scans first */
     const stats = j ? [
