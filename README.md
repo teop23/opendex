@@ -70,6 +70,19 @@ python tracker/followup.py
 
 Run `sample_paid.py` every 10 to 30 minutes and `followup.py` daily. `OPENDEX_CHAINS=solana,base` widens the chain filter. Data lands in `tracker/data/*.jsonl`.
 
+## Tests
+
+```bash
+npm test
+node scripts/sync-core.mjs --check
+```
+
+No install and no network: node's built-in test runner against a fake RPC and a fake `fetch` (`tests/fixtures/fake-chain.mjs`) that return hand-built jsonParsed answers. `npm test` runs `node --test "tests/*.test.mjs"`; the quoted glob is needed because `node --test tests/` fails on Node 24.
+
+Covered: memo building, link cleaning and labelling, the creator-signed rule (fee payer, mint, malformed JSON, failed transactions, newest wins), claim checks (burn, lock, vesting, dev wallets, malformed input, RPC errors give "unknown"), the inbox feed verdicts, `functions/_lib/card.js` (no RPC URL or key in a card), and that `extension/opendex-core.js` is a byte copy of `web/opendex-core.js`.
+
+Tests marked `todo` describe the right behaviour for a known gap and do not fail the run. Not covered: a real mainnet memo, wallet signing, the page itself, the extension, the live APIs. After changing the core, run `node scripts/sync-core.mjs` to copy it to the extension.
+
 ## The memo format (v1)
 
 pump.fun metadata is immutable, so a creator whose X or Telegram changed has no on-chain way to say so. opendex defines one. Any reader can implement it without this code.
@@ -110,7 +123,7 @@ opendex:v1:{"mint":"9BB6...pump","twitter":"https://x.com/...","telegram":"https
 
 ## Contributing
 
-Readers in other languages, launchpad integrations that write the memo at create time, and bots that alert on the inbox are the most useful contributions. Keep the core dependency-free. If you change `web/opendex-core.js`, copy it to `extension/opendex-core.js`. Research claims need a source and a date in `research/FINDINGS.md`.
+Readers in other languages, launchpad integrations that write the memo at create time, and bots that alert on the inbox are the most useful contributions. Keep the core dependency-free. If you change `web/opendex-core.js`, run `node scripts/sync-core.mjs` to copy it to `extension/opendex-core.js`. Research claims need a source and a date in `research/FINDINGS.md`.
 
 ## License
 
