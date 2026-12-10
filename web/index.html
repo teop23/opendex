@@ -333,7 +333,9 @@
     const checked = flat.filter((x) => x.ok === false || (x.ok === true && !x.self));
     const failN = checked.filter((x) => x.ok === false).length;
     let vKey, vText, vSub;
-    if (!c.creator) { vKey = 'none'; vText = 'NO SIGNED LINKS'; vSub = c.creatorWallet ? 'No opendex memo from the deployer was found, which is true of most tokens. The links below are self-reported at launch.' : 'No deployer wallet is known, so no link can be verified.'; }
+    const unchecked = !c.creator && !!c.creatorWallet && !!c.errors.creator; // history unreadable: we do not know, so never claim nobody signed
+    if (unchecked) { vKey = 'none'; vText = 'NOT CHECKED'; vSub = 'The deployer wallet history could not be read, so signed links were not checked. Try again, or set a custom RPC below.'; }
+    else if (!c.creator) { vKey = 'none'; vText = 'NO SIGNED LINKS'; vSub = c.creatorWallet ? 'No opendex memo from the deployer was found, which is true of most tokens. The links below are self-reported at launch.' : 'No deployer wallet is known, so no link can be verified.'; }
     else if (failN) { vKey = 'bad'; vText = 'CLAIM FAILED'; vSub = `The deployer vouched for ${checked.length} thing${checked.length > 1 ? 's' : ''} on-chain and ${failN} ${failN > 1 ? 'are' : 'is'} false.`; }
     else if (checked.length) { vKey = 'ok'; vText = 'CREATOR SIGNED'; vSub = `The deployer signed its links and vouched for ${checked.length} thing${checked.length > 1 ? 's' : ''} on-chain. All check out.`; }
     else { vKey = 'ok'; vText = 'CREATOR SIGNED'; vSub = `The deployer${c.creatorSource === 'jupiter dev' ? ' (per Jupiter)' : ''} signed its ${listOf(linkNames(c.creator.socials)) || 'links'}. Nothing else is vouched for.`; }
@@ -341,6 +343,7 @@
     /* 2. headline: the card in one breath, plain words */
     const h = [];
     if (c.creator) h.push(`Signed on ${fmtDate(c.creator.at)} by the wallet that deployed ${esc(sym)}${checked.length ? (failN ? `; ${failN} of its ${checked.length} on-chain claims failed` : `; its ${checked.length} on-chain claim${checked.length > 1 ? 's' : ''} check out`) : ''}.`);
+    else if (unchecked) h.push('Signed links were not checked: the deployer wallet history could not be read.');
     else if (c.creatorWallet) h.push(`The wallet that deployed ${esc(sym)} has signed nothing; the links shown come from launch metadata and are unverified.`);
     else h.push(`No creator wallet is known for ${esc(sym)}, so no link can be verified.`);
     const m = j && j.audit ? j.audit.mintAuthorityDisabled : ch ? ch.mintAuthority === null : null;
@@ -374,8 +377,9 @@
       rows.push(...claimRows(cl));
     } else {
       rows.push(row('who signed the links',
-        c.creatorWallet ? `nobody yet<span class="sub2">Deployer wallet <a href="https://solscan.io/account/${esc(c.creatorWallet)}" target="_blank" rel="noopener">${esc(short(c.creatorWallet))}</a> has published no opendex memo. Links below are self-reported at launch.${c.errors.creator ? ' ' + esc(cleanErr(c.errors.creator)) : ''}</span>` : 'creator wallet unknown<span class="sub2">Jupiter has no dev field and the metadata has no update authority, so there is no key to check against.</span>',
-        c.creatorWallet ? S.mute('unsigned') + '<br><a class="act" href="#creator" data-write>are you the dev? sign them</a>' : S.mute('none')));
+        unchecked ? `not checked<span class="sub2">The history of deployer wallet <a href="https://solscan.io/account/${esc(c.creatorWallet)}" target="_blank" rel="noopener">${esc(short(c.creatorWallet))}</a> could not be read: ${esc(cleanErr(c.errors.creator))}. Links below are self-reported at launch.</span>`
+        : c.creatorWallet ? `nobody yet<span class="sub2">Deployer wallet <a href="https://solscan.io/account/${esc(c.creatorWallet)}" target="_blank" rel="noopener">${esc(short(c.creatorWallet))}</a> has published no opendex memo. Links below are self-reported at launch.</span>` : 'creator wallet unknown<span class="sub2">Jupiter has no dev field and the metadata has no update authority, so there is no key to check against.</span>',
+        unchecked ? S.mute('not checked') : c.creatorWallet ? S.mute('unsigned') + '<br><a class="act" href="#creator" data-write>are you the dev? sign them</a>' : S.mute('none')));
     }
 
     rows.push(row('launch links',

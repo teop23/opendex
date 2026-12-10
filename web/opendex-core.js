@@ -361,6 +361,8 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
   async function creatorUpdate(dev, rpcUrl, maxTx = 25, mint = null) {
     if (!dev) return null;
     const sigs = await rpc(rpcUrl, 'getSignaturesForAddress', [dev, { limit: maxTx }]);
+    // the creator wallet signed the token creation, so it always has history; an empty answer means this RPC keeps none (publicnode does this), not that nobody signed
+    if (!Array.isArray(sigs) || !sigs.length) throw new Error('this RPC returned no transaction history for the creator wallet, so signed links could not be checked; set an RPC that keeps history');
     for (const s of sigs) {
       if (s.err) continue;
       if (s.memo && !s.memo.includes(MEMO_PREFIX)) continue; // cheap pre-filter when RPC returns memo

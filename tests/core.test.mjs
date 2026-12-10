@@ -486,6 +486,23 @@ const scan = async (state, opts = {}) => {
   return creatorUpdate(opts.dev === undefined ? CREATOR : opts.dev, RPC, opts.max || 25, opts.mint === undefined ? MINT : opts.mint);
 };
 
+describe('creatorUpdate: an RPC without transaction history is an error, not "nobody signed"', () => {
+  it('throws when the RPC returns no history at all for the creator wallet (it signed the token creation, so it has some)', async () => {
+    await assert.rejects(() => scan({ sigs: {} }), /no transaction history/);
+  });
+  it('a wallet with history but no opendex memo is still "nobody signed" (null)', async () => {
+    const S = sig(9);
+    assert.equal(await scan({ sigs: { [CREATOR]: [sigEntry(S)] }, txs: { [S]: tx({ payer: CREATOR, ixs: [] }) } }), null);
+  });
+  it('build() carries the error in errors.creator and leaves creator null', async () => {
+    useFake({ accounts: { [MINT]: mintAccount() }, jupiter: () => [{ id: MINT, dev: CREATOR, name: 'T', symbol: 'T' }], rugcheck: {}, dexOrders: [], dexPairs: [], sigs: {} });
+    const c = await OpenDex.build(MINT, { rpc: RPC });
+    assert.equal(c.creatorWallet, CREATOR);
+    assert.equal(c.creator, null);
+    assert.match(c.errors.creator, /no transaction history/);
+  });
+});
+
 describe('creatorUpdate: a memo counts only when the creator wallet signed it', () => {
   const S1 = sig(1), S2 = sig(2), S3 = sig(3);
   it('accepts a memo whose fee payer is the creator wallet and returns links, note, signer and signature', async () => {
@@ -625,8 +642,8 @@ describe('creatorUpdate: a memo counts only when the creator wallet signed it', 
     assert.equal(r, null);
     assert.deepEqual(fake.rpcMethods, []);
   });
-  it('an empty signature list gives null', async () => {
-    assert.equal(await scan({ sigs: { [CREATOR]: [] } }), null);
+  it('an empty signature list is an error: the RPC keeps no history (the creator wallet always has some)', async () => {
+    await assert.rejects(() => scan({ sigs: { [CREATOR]: [] } }), /no transaction history/);
   });
   it('only the newest maxTx signatures are looked at', async () => {
     const r = await scan({

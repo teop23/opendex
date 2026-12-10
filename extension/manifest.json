@@ -5,6 +5,7 @@
   "description": "Shows a Solana token's on-chain socials, Jupiter verification and Rugcheck summary on dexscreener.com token pages, whether or not anyone paid for Enhanced Token Info.",
   "permissions": ["storage"],
   "host_permissions": [
+    "https://opendex.info/*",
     "https://api.mainnet-beta.solana.com/*",
     "https://*.helius-rpc.com/*",
     "https://lite-api.jup.ag/*",

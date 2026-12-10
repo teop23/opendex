@@ -90,6 +90,11 @@ describe('functions/_lib/card.js: getCard and summary', () => {
 describe('functions/_lib/card.js: verdict', () => {
   const claim = (ok) => ({ value: 'x', ok, why: '' });
   it('no creator memo: NO SIGNED LINKS', () => assert.equal(verdict({ creator: null }).key, 'none'));
+  it('creator history could not be read: NOT CHECKED, never NO SIGNED LINKS', () => {
+    const v = verdict({ creator: null, creatorWallet: addr(1), errors: { creator: 'getSignaturesForAddress: this RPC returned no transaction history' } });
+    assert.equal(v.key, 'unchecked');
+    assert.equal(v.text, 'NOT CHECKED');
+  });
   it('memo with links only: signed, no claims', () => assert.equal(verdict({ creator: { claims: null } }).key, 'signed'));
   it('one failed claim makes the verdict failed, even next to passing ones', () => {
     assert.equal(verdict({ creator: { claims: { lpBurn: claim(false), lpLock: claim(true) } } }).key, 'failed');

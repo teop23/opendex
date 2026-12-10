@@ -27,6 +27,21 @@
     return id;
   }
 
+  async function fromEdge(mint) {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 15000);
+    try {
+      const r = await fetch(`https://opendex.info/api/card/${mint}`, { signal: ctl.signal });
+      if (!r.ok) return null;
+      const c = await r.json();
+      return c && c.mint && !c.error && !(c.cache && c.cache.partial) ? c : null; // throttled at the edge: build locally instead
+    } catch (e) {
+      return null;
+    } finally {
+      clearTimeout(t);
+    }
+  }
+
   function mount() {
     let el = document.getElementById(ROOT_ID);
     if (el) return el;
@@ -48,6 +63,9 @@
       const failed = cl.filter((x) => x.ok === false).length;
       items.push(`<span class="df-ok">creator-signed update</span> <a href="https://solscan.io/tx/${esc(c.creator.signature)}" target="_blank" rel="noopener">tx ${esc(short(c.creator.signature))}</a>` +
         (cl.length ? ` · claims ${cl.length - failed}/${cl.length} verified` + (failed ? ` <span class="df-bad">(${failed} FAILED: skip)</span>` : '') : ' <span class="df-muted">(links only, no on-chain claims)</span>'));
+    } else if (c.creatorWallet && c.errors && c.errors.creator) {
+      // history unreadable is not the same as "nobody signed"
+      items.push('<span class="df-muted">signed links not checked: the deployer wallet history could not be read</span>');
     }
     if (j) {
       items.push(`${j.verified ? '<span class="df-ok">Jupiter verified</span>' : '<span class="df-muted">not Jupiter verified</span>'} · organic ${j.organicScore == null ? '—' : Math.round(j.organicScore)} · holders ${j.holders ?? '—'} · dev mints ${j.audit && j.audit.devMints != null ? j.audit.devMints : '—'}`);
@@ -71,7 +89,9 @@
     el.innerHTML = `<div class="df-head"><b>opendex</b><span class="df-muted">reading chain…</span></div>`;
     try {
       const mint = await resolveMint(m[1]);
-      const card = await OpenDex.build(mint, { rpc: await getRpc(), maxMemoTx: 15 });
+      const rpcUrl = await getRpc();
+      // free public RPCs keep no wallet history, so the opendex edge (keyed RPC, same core) goes first; the local build is the fallback
+      const card = (!rpcUrl && (await fromEdge(mint))) || (await OpenDex.build(mint, { rpc: rpcUrl, maxMemoTx: 15 }));
       if (current !== m[1]) return;
       render(el, card);
     } catch (e) {
