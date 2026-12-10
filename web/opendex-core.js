@@ -477,6 +477,7 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
     return out;
   }
 
+  const MEMO_MAX_BYTES = 566; // one transaction (README: whole memo under 566 bytes)
   const CLAIM_KEYS = ['lpBurn', 'lpLock', 'vesting', 'devWallets'];
   const memoFor = (socials, note, claims, mint) => {
     const body = {};
@@ -492,7 +493,15 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
       }
       if (Object.keys(c).length) body.claims = c;
     }
-    return MEMO_PREFIX + JSON.stringify(body);
+    const text = MEMO_PREFIX + JSON.stringify(body);
+    const n = new TextEncoder().encode(text).length;
+    if (n > MEMO_MAX_BYTES) {
+      // the page shows the same message next to the preview and still wants the text for it, so both ride on the error
+      const e = new RangeError(`the memo is ${n} bytes; one transaction fits ${MEMO_MAX_BYTES}, so cut ${n - MEMO_MAX_BYTES} bytes from the note or links`);
+      e.bytes = n; e.text = text;
+      throw e;
+    }
+    return text;
   };
 
   /* Label a link by where it really goes: a "twitter" field that points elsewhere shows that host, not "X". */
@@ -506,5 +515,5 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
     return 'website';
   }
 
-  root.OpenDex = { linkLabel, build, onChain, onChainRaw, metadataPda, jupiter, rugcheck, dexscreener, creatorUpdate, verifyClaims, feed, memoFor, DEFAULT_RPC, MEMO_PROGRAM, MEMO_PREFIX, INBOX, SOCIAL_KEYS, CLAIM_KEYS };
+  root.OpenDex = { linkLabel, build, onChain, onChainRaw, metadataPda, jupiter, rugcheck, dexscreener, creatorUpdate, verifyClaims, feed, memoFor, DEFAULT_RPC, MEMO_PROGRAM, MEMO_PREFIX, INBOX, SOCIAL_KEYS, CLAIM_KEYS, MEMO_MAX_BYTES };
 })(typeof window !== 'undefined' ? window : globalThis);
