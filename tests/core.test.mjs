@@ -247,7 +247,9 @@ describe('verifyClaims: lpBurn needs a real burn in that transaction', () => {
     assert.equal(out.lpBurn.ok, true);
   });
   it('burnChecked on token-2022 counts and reads the ui amount', async () => {
-    const out = await verifyWith({ txs: { [S]: tx({ payer: CREATOR, ixs: [burnIx('2.5', 'burnChecked', 'spl-token-2022')] }) } }, { lpBurn: S });
+    const ix = burnIx('2.5', 'burnChecked', 'spl-token-2022');
+    ix.parsed.info.tokenAmount = { amount: '2500000', decimals: 6, uiAmountString: '2.5' }; // real jsonParsed shape: raw amount next to the ui string
+    const out = await verifyWith({ txs: { [S]: tx({ payer: CREATOR, ixs: [ix] }) } }, { lpBurn: S });
     assert.equal(out.lpBurn.ok, true);
     assert.match(out.lpBurn.why, /^burned 2\.5 of /);
   });
@@ -283,9 +285,30 @@ describe('verifyClaims: lpBurn needs a real burn in that transaction', () => {
     const out = await verifyWith({ txs: { [S]: tx({ payer: OTHER, ixs: [burnIx('1')] }) } }, { lpBurn: S }, CREATOR);
     assert.equal(out.lpBurn.ok, true);
   });
-  it('a burn of zero tokens does not prove an LP burn', { todo: 'web/opendex-core.js:313-317: any parsed burn counts, including amount "0". A creator can claim lpBurn with a burn of 0 of any token and get ok:true. Should require amount > 0.' }, async () => {
+  it('a burn of zero tokens does not prove an LP burn', async () => {
     const out = await verifyWith({ txs: { [S]: tx({ payer: CREATOR, ixs: [burnIx('0')] }) } }, { lpBurn: S });
     assert.equal(out.lpBurn.ok, false);
+    assert.equal(out.lpBurn.why, 'token burn of zero in this transaction');
+  });
+  it('a burnChecked of zero (tokenAmount.amount "0") is refused too, even with a non-zero ui string', async () => {
+    const ix = burnIx('0', 'burnChecked');
+    ix.parsed.info.tokenAmount = { amount: '0', decimals: 6, uiAmountString: '0' };
+    const out = await verifyWith({ txs: { [S]: tx({ payer: CREATOR, ixs: [ix] }) } }, { lpBurn: S });
+    assert.equal(out.lpBurn.ok, false);
+  });
+  it('a zero burn does not hide a real burn in the same transaction', async () => {
+    const out = await verifyWith({ txs: { [S]: tx({ payer: CREATOR, ixs: [burnIx('0'), burnIx('3')] }) } }, { lpBurn: S });
+    assert.equal(out.lpBurn.ok, true);
+  });
+  it('a burn amount beyond 2^53 is read as an integer, not a float; "00", "1.5", "" and "-1" are not positive integers', async () => {
+    const big = await verifyWith({ txs: { [S]: tx({ payer: CREATOR, ixs: [burnIx('18446744073709551615')] }) } }, { lpBurn: S });
+    assert.equal(big.lpBurn.ok, true);
+    fake.restore(); fake = null;
+    for (const bad of ['00', '1.5', '', '-1']) {
+      const out = await verifyWith({ txs: { [S]: tx({ payer: CREATOR, ixs: [burnIx(bad)] }) } }, { lpBurn: S });
+      assert.equal(out.lpBurn.ok, false, JSON.stringify(bad));
+      fake.restore(); fake = null;
+    }
   });
 });
 
