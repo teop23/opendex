@@ -113,6 +113,8 @@ opendex:v1:{"mint":"9BB6...pump","twitter":"https://x.com/...","telegram":"https
 - Public RPC is rate-limited per visitor. The memo scan reads up to 25 (page) / 15 (extension) recent transactions of the creator wallet. Heavy use wants a free Helius key in the RPC field.
 - Untested on mainnet: wallet signing, positive memo detection and claim verification against a real memo. No `opendex:v1` memo exists yet. Memo building, the fee-payer check and the scan itself run without errors.
 - Jupiter's `dev` field is the creator source for pump.fun tokens. If Jupiter has not indexed the token, the update authority is used, which is null for pump.fun mints, so no creator channel is shown.
+- An `lpBurn` claim proves that the transaction holds an SPL token burn of a positive amount. It does not check which mint was burned, so a burn of any token passes.
+- An `lpLock` claim proves only that the transaction exists and succeeded. It does not check that it locked anything, or what.
 - Memos are v1. Solana Attestation Service is the likely v2 home; the `opendex:v1:` prefix lets readers migrate.
 
 ## Verified on
