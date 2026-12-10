@@ -1,0 +1,748 @@
+/* Offline tests for web/opendex-core.js. Run: node --test tests/
+   Every RPC and HTTP answer is hand-built in tests/fixtures/fake-chain.mjs. No network. */
+import { describe, it, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { OpenDex, RPC, addr, sig, memoIx, burnIx, tx, memoText, memoTx, mintAccount, installFake, TOKEN_2022 } from './fixtures/fake-chain.mjs';
+
+const { memoFor, verifyClaims, creatorUpdate, feed, linkLabel, MEMO_PREFIX, INBOX } = OpenDex;
+const CREATOR = addr(1);
+const OTHER = addr(2);
+const MINT = addr(3);
+const MINT2 = addr(4);
+
+let fake;
+const useFake = (state) => { fake = installFake(state); return fake; };
+afterEach(() => {
+  if (fake) {
+    assert.deepEqual(fake.unexpected, [], 'a test reached a URL it did not plan for');
+    fake.restore();
+    fake = null;
+  }
+});
+const parseMemo = (m) => JSON.parse(m.slice(MEMO_PREFIX.length));
+const bytes = (s) => new TextEncoder().encode(s).length;
+
+/* ------------------------------------------------------------------ memoFor */
+describe('memoFor: building the memo text', () => {
+  it('starts with the opendex:v1: prefix and the rest is JSON', () => {
+    const m = memoFor({ twitter: 'https://x.com/a' }, '', null, MINT);
+    assert.ok(m.startsWith('opendex:v1:'));
+    assert.deepEqual(parseMemo(m), { mint: MINT, twitter: 'https://x.com/a' });
+  });
+
+  it('omits the mint field when no mint is given', () => {
+    assert.equal('mint' in parseMemo(memoFor({}, '', null, null)), false);
+    assert.equal('mint' in parseMemo(memoFor({}, '', null, '')), false);
+  });
+
+  it('only the five social keys pass through; any other key in socials is dropped', () => {
+    const m = parseMemo(memoFor({ twitter: 't', telegram: 'g', website: 'w', discord: 'd', github: 'h', evil: 'x', __proto__: { polluted: 'y' }, constructor: 'z' }, '', null, MINT));
+    assert.deepEqual(Object.keys(m).sort(), ['discord', 'github', 'mint', 'telegram', 'twitter', 'website']);
+  });
+
+  it('empty or missing social values are left out of the memo', () => {
+    const m = parseMemo(memoFor({ twitter: '', telegram: null, website: undefined, github: 'https://github.com/a' }, '', null, MINT));
+    assert.deepEqual(m, { mint: MINT, github: 'https://github.com/a' });
+  });
+
+  it('only the four claim keys pass through; unknown claim keys are dropped', () => {
+    const m = parseMemo(memoFor({}, '', { lpBurn: sig(1), lpLock: sig(2), vesting: addr(5), devWallets: [addr(6)], rugpull: 'no', admin: 'yes' }, MINT));
+    assert.deepEqual(Object.keys(m.claims).sort(), ['devWallets', 'lpBurn', 'lpLock', 'vesting']);
+  });
+
+  it('empty claim values (empty string, empty array) are dropped and an empty claims object is not emitted', () => {
+    const m = parseMemo(memoFor({}, '', { lpBurn: '', lpLock: null, vesting: undefined, devWallets: [] }, MINT));
+    assert.equal('claims' in m, false);
+  });
+
+  it('a note is cut to 280 characters', () => {
+    const m = parseMemo(memoFor({}, 'a'.repeat(1000), null, MINT));
+    assert.equal(m.note.length, 280);
+  });
+
+  it('an empty note is not emitted', () => {
+    assert.equal('note' in parseMemo(memoFor({}, '', null, MINT)), false);
+    assert.equal('note' in parseMemo(memoFor({}, undefined, null, MINT)), false);
+  });
+
+  it('a non-string note is turned into a string, not rejected (number)', () => {
+    assert.equal(parseMemo(memoFor({}, 12345, null, MINT)).note, '12345');
+  });
+
+  it('an object as note becomes "[object Object]": the core does not validate the type (today)', () => {
+    assert.equal(parseMemo(memoFor({}, { a: 1 }, null, MINT)).note, '[object Object]');
+  });
+
+  it('unicode in a note survives the round trip to JSON and back', () => {
+    const note = 'Привет 世界 café 🚀';
+    const m = memoFor({}, note, null, MINT);
+    assert.equal(parseMemo(m).note, note);
+    assert.ok(bytes(m) > m.length, 'multi-byte characters use more bytes than characters');
+  });
+
+  it('a note cut inside an emoji still gives memo text that parses as JSON', () => {
+    const note = 'a'.repeat(279) + '😀';
+    assert.doesNotThrow(() => parseMemo(memoFor({}, note, null, MINT)));
+  });
+
+  it('a very long input does not crash and note stays at 280 characters', () => {
+    const m = memoFor({ website: 'https://e.com/' + 'x'.repeat(100000) }, 'n'.repeat(1e6), null, MINT);
+    assert.equal(parseMemo(m).note.length, 280);
+  });
+
+  it('missing socials object throws (today): callers must pass {}', () => {
+    assert.throws(() => memoFor(undefined, '', null, MINT), TypeError);
+  });
+
+  it('claim values are not validated by memoFor; the reader (verifyClaims) rejects them later', () => {
+    const m = parseMemo(memoFor({}, '', { lpBurn: 'not-a-signature' }, MINT));
+    assert.equal(m.claims.lpBurn, 'not-a-signature');
+  });
+
+  it('the 566-byte limit is not applied by memoFor, the page enforces it (web/index.html)', () => {
+    const m = memoFor({ twitter: 'https://x.com/' + 'a'.repeat(300), website: 'https://e.com/' + 'b'.repeat(300) }, 'n'.repeat(280), null, MINT);
+    assert.ok(bytes(m) > 566);
+  });
+
+  it('memo text stays under 566 bytes, the single-transaction limit in the README', { todo: 'memoFor has no byte cap: the limit is only checked in web/index.html:682. A bot or another caller of memoFor can build a memo that cannot be sent.' }, () => {
+    const m = memoFor({ twitter: 'https://x.com/' + 'a'.repeat(300), website: 'https://e.com/' + 'b'.repeat(300) }, 'n'.repeat(280), null, MINT);
+    assert.ok(bytes(m) <= 566);
+  });
+});
+
+/* ------------------------------------------------------------------ link helpers */
+const socialsOf = async (fields) => {
+  const sigS = sig(50);
+  useFake({
+    sigs: { [INBOX]: [{ signature: sigS, err: null }] },
+    txs: { [sigS]: memoTx(CREATOR, { mint: MINT, ...fields }) },
+  });
+  const out = await feed(RPC, 5, false);
+  fake.restore(); fake = null;
+  return out.length ? out[0].socials : null;
+};
+
+describe('link normalising (pickSocials via feed): what a memo or metadata link becomes', () => {
+  it('a bare twitter handle with @ becomes an x.com link', async () => {
+    assert.equal((await socialsOf({ twitter: '@someone' })).twitter, 'https://x.com/someone');
+  });
+  it('a bare telegram handle becomes a t.me link', async () => {
+    assert.equal((await socialsOf({ telegram: '@grp' })).telegram, 'https://t.me/grp');
+  });
+  it('a bare host in the website field gets https://', async () => {
+    assert.equal((await socialsOf({ website: 'example.com/path' })).website, 'https://example.com/path');
+  });
+  it('surrounding whitespace is trimmed', async () => {
+    assert.equal((await socialsOf({ website: '  \t https://example.com/a \n ' })).website, 'https://example.com/a');
+  });
+  it('whitespace-only and empty values are dropped', async () => {
+    assert.deepEqual(await socialsOf({ website: '   ', twitter: '' }), {});
+  });
+  it('non-string values (number, object, array) are dropped', async () => {
+    assert.deepEqual(await socialsOf({ website: 5, twitter: { a: 1 }, telegram: ['x'] }), {});
+  });
+  it('a javascript: URL never comes out with a javascript: scheme, it is prefixed with https://', async () => {
+    const s = await socialsOf({ website: 'javascript:alert(1)', twitter: 'javascript:alert(2)' });
+    assert.equal(s.website, 'https://javascript:alert(1)');
+    assert.equal(s.twitter, 'https://x.com/javascript:alert(2)');
+  });
+  it('mixed-case and padded javascript:/data: schemes are neutralised the same way', async () => {
+    const s = await socialsOf({ website: '  JaVaScRiPt:alert(1)', github: '\tDATA:text/html,<script>alert(1)</script>', discord: 'vbscript:msgbox(1)' });
+    for (const v of Object.values(s)) assert.ok(v.startsWith('https://'), v);
+    for (const v of Object.values(s)) assert.ok(!/^(javascript|data|vbscript):/i.test(v), v);
+  });
+  it('a url with a newline inside the scheme is prefixed, not trusted', async () => {
+    const s = await socialsOf({ website: 'java\nscript:alert(1)' });
+    assert.ok(s.website.startsWith('https://'));
+  });
+  it('an http:// link is kept as http (not upgraded)', async () => {
+    assert.equal((await socialsOf({ website: 'http://example.com' })).website, 'http://example.com');
+  });
+  it('an upper-case HTTPS:// scheme counts as a full URL and is kept as typed', async () => {
+    assert.equal((await socialsOf({ website: 'HTTPS://Example.com/A' })).website, 'HTTPS://Example.com/A');
+  });
+  it('other schemes such as ftp:// are not accepted as they are, they get https:// in front', async () => {
+    assert.ok((await socialsOf({ website: 'ftp://example.com' })).website.startsWith('https://'));
+  });
+  it('the twitter field given as x.com/handle without scheme becomes https://x.com/handle', { todo: 'web/opendex-core.js:82 prepends https://x.com/ to any scheme-less twitter value, so "x.com/abc" becomes "https://x.com/x.com/abc", a dead link that linkLabel still calls X' }, async () => {
+    assert.equal((await socialsOf({ twitter: 'x.com/abc' })).twitter, 'https://x.com/abc');
+  });
+  it('the telegram field given as t.me/name without scheme becomes https://t.me/name', { todo: 'web/opendex-core.js:83 same as twitter: "t.me/abc" becomes "https://t.me/t.me/abc"' }, async () => {
+    assert.equal((await socialsOf({ telegram: 't.me/abc' })).telegram, 'https://t.me/abc');
+  });
+});
+
+describe('linkLabel: names a link by where it really goes', () => {
+  it('x.com and twitter.com in the twitter field are labelled X, with or without www and in any case', () => {
+    for (const u of ['https://x.com/a', 'https://twitter.com/a', 'https://www.x.com/a', 'HTTPS://WWW.TWITTER.COM/a', 'https://x.com:8080/a']) assert.equal(linkLabel('twitter', u), 'X', u);
+  });
+  it('a status link is labelled X post', () => {
+    assert.equal(linkLabel('twitter', 'https://x.com/a/status/123'), 'X post');
+  });
+  it('a twitter field that points to another host shows that host', () => {
+    assert.equal(linkLabel('twitter', 'https://evil.example/a'), 'evil.example (in the X field)');
+  });
+  it('lookalike hosts are not accepted as X: x.com.evil.com, a subdomain trick and userinfo trick', () => {
+    assert.equal(linkLabel('twitter', 'https://x.com.evil.com/a'), 'x.com.evil.com (in the X field)');
+    assert.equal(linkLabel('twitter', 'https://x.com@evil.com/a'), 'evil.com (in the X field)');
+    assert.equal(linkLabel('twitter', 'https://notx.com/a'), 'notx.com (in the X field)');
+  });
+  it('a punycode host is shown as punycode and is not mistaken for x.com', () => {
+    const l = linkLabel('twitter', 'https://xn--x-9ma.com/a');
+    assert.equal(l, 'xn--x-9ma.com (in the X field)');
+  });
+  it('a unicode lookalike of x.com (Cyrillic ha) is shown in its punycode form, not as X', () => {
+    const l = linkLabel('twitter', 'https://х.com/a');
+    assert.notEqual(l, 'X');
+    assert.match(l, /^xn--/);
+  });
+  it('telegram, discord and github get their own names only on their own hosts', () => {
+    assert.equal(linkLabel('telegram', 'https://t.me/a'), 'Telegram');
+    assert.equal(linkLabel('telegram', 'https://telegram.me/a'), 'Telegram');
+    assert.equal(linkLabel('telegram', 'https://evil.io/a'), 'evil.io (in the Telegram field)');
+    assert.equal(linkLabel('discord', 'https://discord.gg/a'), 'Discord');
+    assert.equal(linkLabel('discord', 'https://evil.io/a'), 'evil.io (in the Discord field)');
+    assert.equal(linkLabel('github', 'https://github.com/a'), 'GitHub');
+    assert.equal(linkLabel('github', 'https://github.com.evil.io/a'), 'github.com.evil.io (in the GitHub field)');
+  });
+  it('website and unknown kinds are always just "website", whatever the host', () => {
+    assert.equal(linkLabel('website', 'https://anything.example'), 'website');
+    assert.equal(linkLabel('other', 'https://anything.example'), 'website');
+  });
+  it('an unparseable url returns the kind itself', () => {
+    assert.equal(linkLabel('twitter', 'not a url'), 'twitter');
+    assert.equal(linkLabel('website', ''), 'website');
+  });
+  it('a javascript: url parses with an empty host: the twitter label is then " (in the X field)" with no host (today)', () => {
+    assert.equal(linkLabel('twitter', 'javascript:alert(1)'), ' (in the X field)');
+    assert.equal(linkLabel('website', 'javascript:alert(1)'), 'website');
+  });
+  it('data: urls are labelled the same way as javascript: urls (empty host)', () => {
+    assert.equal(linkLabel('telegram', 'data:text/html,hi'), ' (in the Telegram field)');
+  });
+});
+
+/* ------------------------------------------------------------------ verifyClaims */
+const verifyWith = async (state, claims, dev = CREATOR) => {
+  useFake(state);
+  return verifyClaims(claims, dev, RPC);
+};
+
+describe('verifyClaims: lpBurn needs a real burn in that transaction', () => {
+  const S = sig(10);
+  it('passes when the transaction holds an spl-token burn, and reports amount and who signed', async () => {
+    const out = await verifyWith({ txs: { [S]: tx({ payer: CREATOR, ixs: [burnIx('5000')] }) } }, { lpBurn: S });
+    assert.equal(out.lpBurn.ok, true);
+    assert.match(out.lpBurn.why, /^burned 5000 of /);
+    assert.equal(out.lpBurn.byCreator, true);
+    assert.ok(out.lpBurn.at instanceof Date);
+  });
+  it('fails when the transaction exists but has no token burn', async () => {
+    const out = await verifyWith({ txs: { [S]: tx({ payer: CREATOR, ixs: [memoIx('hello')] }) } }, { lpBurn: S });
+    assert.equal(out.lpBurn.ok, false);
+    assert.equal(out.lpBurn.why, 'no token burn in this transaction');
+  });
+  it('a burn found only in an inner instruction counts', async () => {
+    const out = await verifyWith({ txs: { [S]: tx({ payer: CREATOR, ixs: [memoIx('x')], inner: [burnIx('7')] }) } }, { lpBurn: S });
+    assert.equal(out.lpBurn.ok, true);
+  });
+  it('burnChecked on token-2022 counts and reads the ui amount', async () => {
+    const out = await verifyWith({ txs: { [S]: tx({ payer: CREATOR, ixs: [burnIx('2.5', 'burnChecked', 'spl-token-2022')] }) } }, { lpBurn: S });
+    assert.equal(out.lpBurn.ok, true);
+    assert.match(out.lpBurn.why, /^burned 2\.5 of /);
+  });
+  it('an instruction typed "burn" from a program that is not an SPL token program does not count', async () => {
+    const out = await verifyWith({ txs: { [S]: tx({ payer: CREATOR, ixs: [burnIx('9', 'burn', 'some-other-program')] }) } }, { lpBurn: S });
+    assert.equal(out.lpBurn.ok, false);
+  });
+  it('a transfer is not a burn', async () => {
+    const t = tx({ payer: CREATOR, ixs: [{ program: 'spl-token', parsed: { type: 'transfer', info: { amount: '1' } } }] });
+    const out = await verifyWith({ txs: { [S]: t } }, { lpBurn: S });
+    assert.equal(out.lpBurn.ok, false);
+  });
+  it('fails when the burn transaction itself failed on chain', async () => {
+    const out = await verifyWith({ txs: { [S]: tx({ payer: CREATOR, ixs: [burnIx()], err: { InstructionError: [0, 'Custom'] } }) } }, { lpBurn: S });
+    assert.equal(out.lpBurn.ok, false);
+    assert.equal(out.lpBurn.why, 'transaction failed');
+  });
+  it('fails when the signature is not on chain', async () => {
+    const out = await verifyWith({ txs: {} }, { lpBurn: S });
+    assert.equal(out.lpBurn.ok, false);
+    assert.equal(out.lpBurn.why, 'transaction not found');
+  });
+  it('a burn signed by someone else still verifies, but byCreator is false so the page can say so', async () => {
+    const out = await verifyWith({ txs: { [S]: tx({ payer: OTHER, ixs: [burnIx()] }) } }, { lpBurn: S });
+    assert.equal(out.lpBurn.ok, true);
+    assert.equal(out.lpBurn.byCreator, false);
+  });
+  it('byCreator also works when the RPC returns account keys as plain strings', async () => {
+    const out = await verifyWith({ txs: { [S]: tx({ payer: CREATOR, ixs: [burnIx()], plainKeys: true }) } }, { lpBurn: S });
+    assert.equal(out.lpBurn.byCreator, true);
+  });
+  it('a burn is not tied to the token or pool of the memo: any token burn passes (documented limit, the README only asks for "an SPL token burn")', async () => {
+    const out = await verifyWith({ txs: { [S]: tx({ payer: OTHER, ixs: [burnIx('1')] }) } }, { lpBurn: S }, CREATOR);
+    assert.equal(out.lpBurn.ok, true);
+  });
+  it('a burn of zero tokens does not prove an LP burn', { todo: 'web/opendex-core.js:313-317: any parsed burn counts, including amount "0". A creator can claim lpBurn with a burn of 0 of any token and get ok:true. Should require amount > 0.' }, async () => {
+    const out = await verifyWith({ txs: { [S]: tx({ payer: CREATOR, ixs: [burnIx('0')] }) } }, { lpBurn: S });
+    assert.equal(out.lpBurn.ok, false);
+  });
+});
+
+describe('verifyClaims: lpLock, vesting, dev wallets', () => {
+  const S = sig(11);
+  it('lpLock passes for a confirmed transaction and says only "transaction confirmed"', async () => {
+    const out = await verifyWith({ txs: { [S]: tx({ payer: CREATOR, ixs: [memoIx('lock')] }) } }, { lpLock: S });
+    assert.equal(out.lpLock.ok, true);
+    assert.equal(out.lpLock.why, 'transaction confirmed');
+  });
+  it('lpLock does not need a burn', async () => {
+    const out = await verifyWith({ txs: { [S]: tx({ payer: CREATOR, ixs: [] }) } }, { lpLock: S });
+    assert.equal(out.lpLock.ok, true);
+  });
+  it('lpLock fails for a failed or missing transaction', async () => {
+    let out = await verifyWith({ txs: { [S]: tx({ payer: CREATOR, err: 'boom' }) } }, { lpLock: S });
+    assert.equal(out.lpLock.ok, false);
+    fake.restore(); fake = null;
+    out = await verifyWith({ txs: {} }, { lpLock: S });
+    assert.equal(out.lpLock.ok, false);
+  });
+  it('vesting passes when the account exists and names its owner', async () => {
+    const V = addr(20);
+    const out = await verifyWith({ accounts: { [V]: { owner: addr(21), data: {} } } }, { vesting: V });
+    assert.equal(out.vesting.ok, true);
+    assert.match(out.vesting.why, /^account exists, owner /);
+  });
+  it('vesting fails when no account exists at that address', async () => {
+    const out = await verifyWith({ accounts: {} }, { vesting: addr(22) });
+    assert.equal(out.vesting.ok, false);
+    assert.equal(out.vesting.why, 'account not found');
+  });
+  it('dev wallets are returned as self-declared and are never checked on chain', async () => {
+    const out = await verifyWith({}, { devWallets: [addr(30), addr(31)] });
+    assert.deepEqual(out.devWallets.map((w) => w.why), ['self-declared', 'self-declared']);
+    assert.deepEqual(fake.rpcMethods, []);
+  });
+  it('dev wallet entries that are not addresses are marked not an address', async () => {
+    const out = await verifyWith({}, { devWallets: [addr(30), 'hello', '', 'abc', '0OIl' + 'x'.repeat(40), 123] });
+    assert.deepEqual(out.devWallets.map((w) => w.ok), [true, false, false, false, false, false]);
+    assert.equal(out.devWallets[1].why, 'not an address');
+  });
+  it('only the first 10 dev wallets are kept', async () => {
+    const out = await verifyWith({}, { devWallets: Array.from({ length: 25 }, (_, i) => addr(40 + i)) });
+    assert.equal(out.devWallets.length, 10);
+  });
+  it('devWallets that is not an array is ignored', async () => {
+    const out = await verifyWith({}, { devWallets: addr(30), lpLock: S, });
+    assert.equal('devWallets' in out, false);
+  });
+  it('a 44-character string that is base58 but not a 32-byte key is not accepted as a dev wallet', { todo: 'web/opendex-core.js:341 uses KEY_RE (length and alphabet only), not isAddress (32 bytes). "z" x 44 is shown as a self-declared wallet.' }, async () => {
+    const out = await verifyWith({}, { devWallets: ['z'.repeat(44)] });
+    assert.equal(out.devWallets[0].ok, false);
+  });
+  it('a vesting address that is base58 but not a 32-byte key is rejected without an RPC call', { todo: 'web/opendex-core.js:328 uses KEY_RE, so a 44 x "z" string reaches getAccountInfo instead of being refused as not an address.' }, async () => {
+    const out = await verifyWith({ accounts: {} }, { vesting: 'z'.repeat(44) });
+    assert.equal(out.vesting.why, 'not an address');
+    assert.deepEqual(fake.rpcMethods, []);
+  });
+});
+
+describe('verifyClaims: malformed input is refused before any RPC call', () => {
+  const bad = ['short', sig(1).slice(0, 63), sig(1) + 'x'.repeat(10), ' ' + sig(1), sig(1).replace(/.$/, '0'), sig(1).replace(/.$/, 'O'), 'x'.repeat(200), '\u0000', 'https://x.com/a'];
+  it('lpBurn and lpLock values that are not signatures are failed as "not a signature"', async () => {
+    for (const b of [...bad, 12345, { a: 1 }, ['x']]) {
+      const out = await verifyWith({}, { lpBurn: b, lpLock: b });
+      assert.equal(out.lpBurn.ok, false, String(b));
+      assert.equal(out.lpBurn.why, 'not a signature');
+      assert.equal(out.lpLock.ok, false);
+      fake.restore(); fake = null;
+    }
+  });
+  it('vesting values that are not addresses are failed as "not an address" and never queried', async () => {
+    const out = await verifyWith({}, { vesting: 'nope' });
+    assert.equal(out.vesting.ok, false);
+    assert.equal(out.vesting.why, 'not an address');
+    assert.deepEqual(fake.rpcMethods, []);
+  });
+  it('no RPC call is made for a malformed signature', async () => {
+    await verifyWith({}, { lpBurn: 'bad' });
+    assert.deepEqual(fake.rpcMethods, []);
+  });
+  it('null, a string, a number, or no claims at all gives null', async () => {
+    for (const c of [null, undefined, 'lpBurn', 5, false, {}, [], { unknown: 'x' }]) {
+      assert.equal(await verifyClaims(c, CREATOR, RPC), null, JSON.stringify(c));
+    }
+  });
+  it('only claim keys that are present produce a result', async () => {
+    const out = await verifyWith({ txs: {} }, { lpLock: sig(5) });
+    assert.deepEqual(Object.keys(out), ['lpLock']);
+  });
+  it('a failing claim does not change the result of the other claims', async () => {
+    const good = sig(60), badS = sig(61);
+    const out = await verifyWith({ txs: { [good]: tx({ payer: CREATOR, ixs: [burnIx()] }) } }, { lpBurn: good, lpLock: badS });
+    assert.equal(out.lpBurn.ok, true);
+    assert.equal(out.lpLock.ok, false);
+  });
+});
+
+describe('verifyClaims: an RPC error is "unknown" (ok: null), never a pass and never a fail', () => {
+  const S = sig(12);
+  it('a JSON-RPC error on a transaction claim gives ok null', async () => {
+    const out = await verifyWith({ txErrors: { [S]: 'node is behind' } }, { lpBurn: S, lpLock: S });
+    assert.equal(out.lpBurn.ok, null);
+    assert.equal(out.lpLock.ok, null);
+    assert.match(out.lpBurn.why, /^rpc: /);
+  });
+  it('an HTTP 500 gives ok null', async () => {
+    const out = await verifyWith({ rpcStatus: 500 }, { lpBurn: S });
+    assert.equal(out.lpBurn.ok, null);
+  });
+  it('an HTTP 403 on the account lookup gives ok null for vesting', async () => {
+    const out = await verifyWith({ rpcStatus: 403 }, { vesting: addr(70) });
+    assert.equal(out.vesting.ok, null);
+  });
+  it('a JSON-RPC error on the account lookup gives ok null for vesting', async () => {
+    const V = addr(71);
+    const out = await verifyWith({ accountErrors: { [V]: 'rate limited' } }, { vesting: V });
+    assert.equal(out.vesting.ok, null);
+  });
+  it('the error text names the host only, so a keyed RPC URL does not end up in the result', async () => {
+    useFake({ rpcStatus: 500 });
+    const out = await verifyClaims({ lpBurn: S }, CREATOR, 'https://rpc.test/?api-key=SECRETKEY123');
+    assert.equal(out.lpBurn.ok, null);
+    assert.ok(!JSON.stringify(out).includes('SECRETKEY123'));
+    assert.match(out.lpBurn.why, /HTTP 500 from rpc\.test/);
+  });
+  it('a 429 is retried once and then the real answer is used', async () => {
+    let n = 0;
+    useFake({ txs: { [S]: tx({ payer: CREATOR, ixs: [burnIx()] }) } });
+    const planned = globalThis.fetch;
+    globalThis.fetch = async (u, i) => (n++ === 0 ? { ok: false, status: 429, json: async () => ({}) } : planned(u, i));
+    const out = await verifyClaims({ lpBurn: S }, CREATOR, RPC);
+    assert.equal(out.lpBurn.ok, true);
+    assert.equal(n, 2);
+  });
+});
+
+/* ------------------------------------------------------------------ creatorUpdate */
+const sigEntry = (s, extra = {}) => ({ signature: s, err: null, blockTime: 1700000000, ...extra });
+const scan = async (state, opts = {}) => {
+  useFake(state);
+  return creatorUpdate(opts.dev === undefined ? CREATOR : opts.dev, RPC, opts.max || 25, opts.mint === undefined ? MINT : opts.mint);
+};
+
+describe('creatorUpdate: a memo counts only when the creator wallet signed it', () => {
+  const S1 = sig(1), S2 = sig(2), S3 = sig(3);
+  it('accepts a memo whose fee payer is the creator wallet and returns links, note, signer and signature', async () => {
+    const r = await scan({ sigs: { [CREATOR]: [sigEntry(S1)] }, txs: { [S1]: memoTx(CREATOR, { mint: MINT, twitter: '@a', note: 'hi' }) } });
+    assert.equal(r.signer, CREATOR);
+    assert.equal(r.mint, MINT);
+    assert.equal(r.signature, S1);
+    assert.equal(r.note, 'hi');
+    assert.equal(r.socials.twitter, 'https://x.com/a');
+    assert.ok(r.at instanceof Date);
+  });
+  it('ignores a memo when another wallet paid the fee, even if the creator wallet appears in the transaction', async () => {
+    const t = tx({ payer: OTHER, ixs: [memoIx(memoText({ mint: MINT, twitter: '@fake' }))] });
+    t.transaction.message.accountKeys.push({ pubkey: CREATOR, signer: false });
+    const r = await scan({ sigs: { [CREATOR]: [sigEntry(S1)] }, txs: { [S1]: t } });
+    assert.equal(r, null);
+  });
+  it('ignores a memo signed by someone else and takes the creator memo behind it', async () => {
+    const r = await scan({
+      sigs: { [CREATOR]: [sigEntry(S1), sigEntry(S2)] },
+      txs: { [S1]: memoTx(OTHER, { mint: MINT, twitter: '@fake' }), [S2]: memoTx(CREATOR, { mint: MINT, twitter: '@real' }) },
+    });
+    assert.equal(r.socials.twitter, 'https://x.com/real');
+    assert.equal(r.signature, S2);
+  });
+  it('ignores a memo that names a different mint of the same creator', async () => {
+    const r = await scan({ sigs: { [CREATOR]: [sigEntry(S1)] }, txs: { [S1]: memoTx(CREATOR, { mint: MINT2, twitter: '@other' }) } });
+    assert.equal(r, null);
+  });
+  it('a memo for another mint does not hide the memo for this mint behind it', async () => {
+    const r = await scan({
+      sigs: { [CREATOR]: [sigEntry(S1), sigEntry(S2)] },
+      txs: { [S1]: memoTx(CREATOR, { mint: MINT2, twitter: '@other' }), [S2]: memoTx(CREATOR, { mint: MINT, twitter: '@mine' }) },
+    });
+    assert.equal(r.socials.twitter, 'https://x.com/mine');
+  });
+  it('a memo with no mint field is taken for any mint of that creator (today); the README says the memo carries a mint', async () => {
+    const r = await scan({ sigs: { [CREATOR]: [sigEntry(S1)] }, txs: { [S1]: memoTx(CREATOR, { twitter: '@nomint' }) } });
+    assert.equal(r.mint, MINT);
+  });
+  it('a memo with no mint field is not applied to a token it does not name', { todo: 'web/opendex-core.js:374 skips only when body.mint is present AND different. A memo without mint (valid JSON from any other writer) applies to every token of the creator wallet.' }, async () => {
+    const r = await scan({ sigs: { [CREATOR]: [sigEntry(S1)] }, txs: { [S1]: memoTx(CREATOR, { twitter: '@nomint' }) } });
+    assert.equal(r, null);
+  });
+  it('without a mint argument any mint in the memo is accepted', async () => {
+    const r = await scan({ sigs: { [CREATOR]: [sigEntry(S1)] }, txs: { [S1]: memoTx(CREATOR, { mint: MINT2 }) } }, { mint: null });
+    assert.equal(r.mint, MINT2);
+  });
+  it('skips a malformed JSON memo and keeps scanning to the next valid one', async () => {
+    const r = await scan({
+      sigs: { [CREATOR]: [sigEntry(S1), sigEntry(S2)] },
+      txs: { [S1]: memoTx(CREATOR, 'opendex:v1:{not json'), [S2]: memoTx(CREATOR, { mint: MINT, website: 'https://good.example' }) },
+    });
+    assert.equal(r.signature, S2);
+  });
+  it('JSON null, a number and an empty body after the prefix are not valid updates', async () => {
+    for (const text of ['opendex:v1:null', 'opendex:v1:', 'opendex:v1:5']) {
+      const r = await scan({ sigs: { [CREATOR]: [sigEntry(S1)] }, txs: { [S1]: memoTx(CREATOR, text) } });
+      assert.equal(r === null || (r && r.socials && Object.keys(r.socials).length === 0), true, text);
+      fake.restore(); fake = null;
+    }
+  });
+  it('a memo without the opendex:v1: prefix is ignored', async () => {
+    const r = await scan({ sigs: { [CREATOR]: [sigEntry(S1)] }, txs: { [S1]: memoTx(CREATOR, 'hello world') } });
+    assert.equal(r, null);
+  });
+  it('the prefix must be at the start of the memo text', async () => {
+    const r = await scan({ sigs: { [CREATOR]: [sigEntry(S1)] }, txs: { [S1]: memoTx(CREATOR, ' ' + memoText({ mint: MINT, twitter: '@x' })) } });
+    assert.equal(r, null);
+  });
+  it('a different version prefix (opendex:v2:) is ignored by the v1 reader', async () => {
+    const r = await scan({ sigs: { [CREATOR]: [sigEntry(S1)] }, txs: { [S1]: memoTx(CREATOR, 'opendex:v2:' + JSON.stringify({ mint: MINT })) } });
+    assert.equal(r, null);
+  });
+  it('a failed transaction (signature err set) is never fetched or used', async () => {
+    const r = await scan({ sigs: { [CREATOR]: [sigEntry(S1, { err: { InstructionError: [0, 'x'] } })] }, txs: { [S1]: memoTx(CREATOR, { mint: MINT, twitter: '@x' }) } });
+    assert.equal(r, null);
+    assert.ok(!fake.rpcMethods.some((m) => m.startsWith('getTransaction')));
+  });
+  it('a failed memo is skipped and the next valid one is used', async () => {
+    const r = await scan({
+      sigs: { [CREATOR]: [sigEntry(S1, { err: 'x' }), sigEntry(S2)] },
+      txs: { [S1]: memoTx(CREATOR, { mint: MINT, twitter: '@failed' }), [S2]: memoTx(CREATOR, { mint: MINT, twitter: '@ok' }) },
+    });
+    assert.equal(r.signature, S2);
+  });
+  it('when the RPC already returns the memo text and it has no prefix, the transaction is not fetched', async () => {
+    const r = await scan({ sigs: { [CREATOR]: [sigEntry(S1, { memo: '[5] just a note' })] }, txs: {} });
+    assert.equal(r, null);
+    assert.ok(!fake.rpcMethods.some((m) => m.startsWith('getTransaction')));
+  });
+  it('the newest valid update wins: the first match in a newest-first list is returned', async () => {
+    const r = await scan({
+      sigs: { [CREATOR]: [sigEntry(S1), sigEntry(S2), sigEntry(S3)] },
+      txs: { [S1]: memoTx(CREATOR, { mint: MINT, twitter: '@new' }), [S2]: memoTx(CREATOR, { mint: MINT, twitter: '@mid' }), [S3]: memoTx(CREATOR, { mint: MINT, twitter: '@old' }) },
+    });
+    assert.equal(r.signature, S1);
+    assert.equal(r.socials.twitter, 'https://x.com/new');
+  });
+  it('an invalid newest update does not shadow an older valid one, and a valid newest is not replaced by older ones', async () => {
+    const r = await scan({
+      sigs: { [CREATOR]: [sigEntry(S1), sigEntry(S2)] },
+      txs: { [S1]: memoTx(OTHER, { mint: MINT, twitter: '@spoof' }), [S2]: memoTx(CREATOR, { mint: MINT, twitter: '@old' }) },
+    });
+    assert.equal(r.socials.twitter, 'https://x.com/old');
+  });
+  it('a memo that is an inner instruction is not read', async () => {
+    const t = tx({ payer: CREATOR, ixs: [], inner: [memoIx(memoText({ mint: MINT, twitter: '@inner' }))] });
+    const r = await scan({ sigs: { [CREATOR]: [sigEntry(S1)] }, txs: { [S1]: t } });
+    assert.equal(r, null);
+  });
+  it('an instruction that only claims a memo-like shape from another program is not read', async () => {
+    const ix = { program: 'system', programId: addr(99), parsed: memoText({ mint: MINT, twitter: '@x' }) };
+    const r = await scan({ sigs: { [CREATOR]: [sigEntry(S1)] }, txs: { [S1]: tx({ payer: CREATOR, ixs: [ix] }) } });
+    assert.equal(r, null);
+  });
+  it('a memo instruction found by program id works when the parser name is missing', async () => {
+    const ix = { programId: OpenDex.MEMO_PROGRAM, parsed: memoText({ mint: MINT, website: 'https://a.example' }) };
+    const r = await scan({ sigs: { [CREATOR]: [sigEntry(S1)] }, txs: { [S1]: tx({ payer: CREATOR, ixs: [ix] }) } });
+    assert.equal(r.socials.website, 'https://a.example');
+  });
+  it('an unparsed memo (parsed is not a string) is ignored', async () => {
+    const ix = { programId: OpenDex.MEMO_PROGRAM, data: 'abc' };
+    const r = await scan({ sigs: { [CREATOR]: [sigEntry(S1)] }, txs: { [S1]: tx({ payer: CREATOR, ixs: [ix] }) } });
+    assert.equal(r, null);
+  });
+  it('a missing transaction or an RPC error on one transaction is skipped, the scan continues', async () => {
+    const r = await scan({
+      sigs: { [CREATOR]: [sigEntry(S1), sigEntry(S2), sigEntry(S3)] },
+      txs: { [S3]: memoTx(CREATOR, { mint: MINT, twitter: '@third' }) },
+      txErrors: { [S2]: 'pruned' },
+    });
+    assert.equal(r.signature, S3);
+  });
+  it('no creator wallet gives null and makes no RPC call', async () => {
+    const r = await scan({}, { dev: null });
+    assert.equal(r, null);
+    assert.deepEqual(fake.rpcMethods, []);
+  });
+  it('an empty signature list gives null', async () => {
+    assert.equal(await scan({ sigs: { [CREATOR]: [] } }), null);
+  });
+  it('only the newest maxTx signatures are looked at', async () => {
+    const r = await scan({
+      sigs: { [CREATOR]: [sigEntry(S1), sigEntry(S2)] },
+      txs: { [S2]: memoTx(CREATOR, { mint: MINT, twitter: '@too-old' }) },
+    }, { max: 1 });
+    assert.equal(r, null);
+  });
+  it('an RPC failure while listing signatures is thrown to the caller, not hidden as "no update"', async () => {
+    useFake({ rpcStatus: 500 });
+    await assert.rejects(() => creatorUpdate(CREATOR, RPC, 25, MINT), /HTTP 500/);
+  });
+  it('the note is cut to 280 characters and a non-string note becomes null', async () => {
+    let r = await scan({ sigs: { [CREATOR]: [sigEntry(S1)] }, txs: { [S1]: memoTx(CREATOR, { mint: MINT, note: 'n'.repeat(900) }) } });
+    assert.equal(r.note.length, 280);
+    fake.restore(); fake = null;
+    r = await scan({ sigs: { [CREATOR]: [sigEntry(S1)] }, txs: { [S1]: memoTx(CREATOR, { mint: MINT, note: { a: 1 } }) } });
+    assert.equal(r.note, null);
+  });
+  it('claims inside the memo are verified against the chain and attached', async () => {
+    const B = sig(80);
+    const r = await scan({
+      sigs: { [CREATOR]: [sigEntry(S1)] },
+      txs: { [S1]: memoTx(CREATOR, { mint: MINT, claims: { lpBurn: B } }), [B]: tx({ payer: CREATOR, ixs: [burnIx()] }) },
+    });
+    assert.equal(r.claims.lpBurn.ok, true);
+  });
+  it('a claim whose transaction does not exist is attached as failed, the memo itself is still accepted', async () => {
+    const r = await scan({ sigs: { [CREATOR]: [sigEntry(S1)] }, txs: { [S1]: memoTx(CREATOR, { mint: MINT, claims: { lpBurn: sig(81) } }) } });
+    assert.equal(r.claims.lpBurn.ok, false);
+    assert.equal(r.signer, CREATOR);
+  });
+  it('social links inside the memo go through the same sanitising as launch metadata', async () => {
+    const r = await scan({ sigs: { [CREATOR]: [sigEntry(S1)] }, txs: { [S1]: memoTx(CREATOR, { mint: MINT, website: 'javascript:alert(1)' }) } });
+    assert.equal(r.socials.website, 'https://javascript:alert(1)');
+  });
+  it('plain-string account keys (no jsonParsed objects) are read for the fee payer check', async () => {
+    const r = await scan({ sigs: { [CREATOR]: [sigEntry(S1)] }, txs: { [S1]: tx({ payer: CREATOR, ixs: [memoIx(memoText({ mint: MINT }))], plainKeys: true }) } });
+    assert.equal(r.signer, CREATOR);
+  });
+});
+
+/* ------------------------------------------------------------------ feed */
+const inboxState = (entries, extra = {}) => {
+  const sigs = [], txs = {};
+  entries.forEach((e, i) => { const s = sig(200 + i); sigs.push({ signature: s, err: e.err || null, blockTime: 1700000000 + i }); txs[s] = e.tx; });
+  return { sigs: { [INBOX]: sigs }, txs, ...extra };
+};
+const jup = (map) => (mint) => (map[mint] === undefined ? [] : typeof map[mint] === 'number' ? map[mint] : [{ id: mint, name: 'Name', symbol: 'SYM', icon: 'https://img.test/i.png', ...map[mint] }]);
+
+describe('feed: creator-signed true, false, unknown', () => {
+  it('creatorOk is true when the fee payer is the creator wallet Jupiter reports for that mint', async () => {
+    useFake(inboxState([{ tx: memoTx(CREATOR, { mint: MINT, twitter: '@a' }) }], { jupiter: jup({ [MINT]: { dev: CREATOR } }) }));
+    const [e] = await feed(RPC, 10);
+    assert.equal(e.creatorOk, true);
+    assert.equal(e.payer, CREATOR);
+    assert.equal(e.mint, MINT);
+    assert.equal(e.name, 'Name');
+    assert.equal(e.symbol, 'SYM');
+  });
+  it('creatorOk is false when somebody other than the creator posted a memo for the mint', async () => {
+    useFake(inboxState([{ tx: memoTx(OTHER, { mint: MINT, twitter: '@spoof' }) }], { jupiter: jup({ [MINT]: { dev: CREATOR } }) }));
+    const [e] = await feed(RPC, 10);
+    assert.equal(e.creatorOk, false);
+  });
+  it('creatorOk is null (unknown) when Jupiter errors out', async () => {
+    useFake(inboxState([{ tx: memoTx(CREATOR, { mint: MINT }) }], { jupiter: jup({ [MINT]: 500 }) }));
+    const [e] = await feed(RPC, 10);
+    assert.equal(e.creatorOk, null);
+  });
+  it('creatorOk is null (unknown) when verification is switched off', async () => {
+    useFake(inboxState([{ tx: memoTx(CREATOR, { mint: MINT }) }]));
+    const [e] = await feed(RPC, 10, false);
+    assert.equal(e.creatorOk, null);
+    assert.equal(fake.calls.some((u) => u.includes('jup.ag')), false);
+  });
+  it('without Jupiter data the on-chain update authority is used, and a match gives true', async () => {
+    const mintAcc = mintAccount(TOKEN_2022, { extensions: [{ extension: 'tokenMetadata', state: { name: 'N', symbol: 'S', uri: '', updateAuthority: CREATOR } }] });
+    useFake(inboxState([{ tx: memoTx(CREATOR, { mint: MINT }) }], { jupiter: jup({}), accounts: { [MINT]: mintAcc } }));
+    const [e] = await feed(RPC, 10);
+    assert.equal(e.creatorOk, true);
+    assert.equal(e.name, 'N');
+  });
+  it('without Jupiter data, an update authority that is someone else gives false', async () => {
+    const mintAcc = mintAccount(TOKEN_2022, { extensions: [{ extension: 'tokenMetadata', state: { name: 'N', symbol: 'S', uri: '', updateAuthority: OTHER } }] });
+    useFake(inboxState([{ tx: memoTx(CREATOR, { mint: MINT }) }], { jupiter: jup({}), accounts: { [MINT]: mintAcc } }));
+    const [e] = await feed(RPC, 10);
+    assert.equal(e.creatorOk, false);
+  });
+  it('creatorOk is null when the chain read for the mint fails', async () => {
+    useFake(inboxState([{ tx: memoTx(CREATOR, { mint: MINT }) }], { jupiter: jup({}), accountErrors: { [MINT]: 'busy' } }));
+    const [e] = await feed(RPC, 10);
+    assert.equal(e.creatorOk, null);
+  });
+  it('creatorOk is null when the address is not a token mint at all', async () => {
+    useFake(inboxState([{ tx: memoTx(CREATOR, { mint: MINT }) }], { jupiter: jup({}), accounts: { [MINT]: { owner: addr(77), data: {} } } }));
+    const [e] = await feed(RPC, 10);
+    assert.equal(e.creatorOk, null);
+  });
+  it('a token whose creator cannot be determined at all (Jupiter has no dev, no update authority) is unknown, not "not signed by the creator"', { todo: 'web/opendex-core.js:457: creatorOk = !!creator && creator === payer, so a missing creator becomes false. Pump.fun mints have a null update authority, so unindexed ones show as "not creator-signed" when the truth is "cannot tell". Should be null.' }, async () => {
+    useFake(inboxState([{ tx: memoTx(CREATOR, { mint: MINT }) }], { jupiter: jup({}), accounts: { [MINT]: mintAccount() } }));
+    const [e] = await feed(RPC, 10);
+    assert.equal(e.creatorOk, null);
+  });
+  it('keeps newest-first order and gives each memo its own verdict', async () => {
+    useFake(inboxState([
+      { tx: memoTx(CREATOR, { mint: MINT }) },
+      { tx: memoTx(OTHER, { mint: MINT2 }) },
+    ], { jupiter: jup({ [MINT]: { dev: CREATOR }, [MINT2]: { dev: CREATOR } }) }));
+    const out = await feed(RPC, 10);
+    assert.deepEqual(out.map((e) => e.creatorOk), [true, false]);
+    assert.deepEqual(out.map((e) => e.mint), [MINT, MINT2]);
+  });
+});
+
+describe('feed: which inbox transactions become entries', () => {
+  it('skips failed transactions', async () => {
+    useFake(inboxState([{ err: { x: 1 }, tx: memoTx(CREATOR, { mint: MINT }) }]));
+    assert.deepEqual(await feed(RPC, 10, false), []);
+  });
+  it('skips transactions without a memo, with a non-opendex memo, or with broken JSON', async () => {
+    useFake(inboxState([
+      { tx: tx({ payer: CREATOR, ixs: [] }) },
+      { tx: memoTx(CREATOR, 'gm') },
+      { tx: memoTx(CREATOR, 'opendex:v1:{oops') },
+    ]));
+    assert.deepEqual(await feed(RPC, 10, false), []);
+  });
+  it('skips memos with no mint, or a mint that is not a base58 address string', async () => {
+    useFake(inboxState([
+      { tx: memoTx(CREATOR, { twitter: '@x' }) },
+      { tx: memoTx(CREATOR, { mint: 'short' }) },
+      { tx: memoTx(CREATOR, { mint: 12345 }) },
+      { tx: memoTx(CREATOR, { mint: 'O'.repeat(44) }) },
+    ]));
+    assert.deepEqual(await feed(RPC, 10, false), []);
+  });
+  it('skips a transaction the RPC cannot return and continues with the next', async () => {
+    const st = inboxState([{ tx: null }, { tx: memoTx(CREATOR, { mint: MINT }) }]);
+    useFake(st);
+    const out = await feed(RPC, 10, false);
+    assert.equal(out.length, 1);
+  });
+  it('an RPC failure while listing the inbox is thrown, not an empty feed', async () => {
+    useFake({ rpcStatus: 503 });
+    await assert.rejects(() => feed(RPC, 10, false), /HTTP 503/);
+  });
+  it('asks the RPC for the inbox address with the given limit', async () => {
+    useFake(inboxState(Array.from({ length: 5 }, () => ({ tx: memoTx(CREATOR, { mint: MINT }) }))));
+    const out = await feed(RPC, 2, false);
+    assert.equal(out.length, 2);
+    assert.ok(fake.rpcMethods.includes('getSignaturesForAddress:' + INBOX));
+  });
+  it('entry fields: hasClaims, 280-char note, sanitised socials, signature and time', async () => {
+    useFake(inboxState([{ tx: memoTx(CREATOR, { mint: MINT, note: 'z'.repeat(500), website: 'javascript:alert(1)', claims: { lpLock: sig(5) } }) }]));
+    const [e] = await feed(RPC, 10, false);
+    assert.equal(e.hasClaims, true);
+    assert.equal(e.note.length, 280);
+    assert.equal(e.socials.website, 'https://javascript:alert(1)');
+    assert.equal(e.signature, sig(200));
+    assert.ok(e.at instanceof Date);
+  });
+  it('the feed does not verify claims: hasClaims only says the memo carried some', async () => {
+    useFake(inboxState([{ tx: memoTx(CREATOR, { mint: MINT, claims: { lpBurn: 'garbage' } }) }]));
+    const [e] = await feed(RPC, 10, false);
+    assert.equal(e.hasClaims, true);
+    assert.ok(!('claims' in e));
+  });
+  it('a memo with an empty claims object has hasClaims true (any truthy claims value)', async () => {
+    useFake(inboxState([{ tx: memoTx(CREATOR, { mint: MINT, claims: {} }) }]));
+    const [e] = await feed(RPC, 10, false);
+    assert.equal(e.hasClaims, true);
+  });
+});
