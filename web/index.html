@@ -332,13 +332,15 @@
     const flat = Object.entries(cl).flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => ({ ...x, self: k === 'devWallets' })));
     const checked = flat.filter((x) => x.ok === false || (x.ok === true && !x.self));
     const failN = checked.filter((x) => x.ok === false).length;
+    const openN = flat.filter((x) => x.ok === null).length; // lookup failed: neither verified nor false
+    const openTxt = openN ? ` ${openN} more could not be checked right now.` : '';
     let vKey, vText, vSub;
     const unchecked = !c.creator && !!c.creatorWallet && !!c.errors.creator; // history unreadable: we do not know, so never claim nobody signed
     if (unchecked) { vKey = 'none'; vText = 'NOT CHECKED'; vSub = 'The deployer wallet history could not be read, so signed links were not checked. Try again, or set a custom RPC below.'; }
     else if (!c.creator) { vKey = 'none'; vText = 'NO SIGNED LINKS'; vSub = c.creatorWallet ? 'No opendex memo from the deployer was found, which is true of most tokens. The links below are self-reported at launch.' : 'No deployer wallet is known, so no link can be verified.'; }
     else if (failN) { vKey = 'bad'; vText = 'CLAIM FAILED'; vSub = `The deployer vouched for ${checked.length} thing${checked.length > 1 ? 's' : ''} on-chain and ${failN} ${failN > 1 ? 'are' : 'is'} false.`; }
-    else if (checked.length) { vKey = 'ok'; vText = 'CREATOR SIGNED'; vSub = `The deployer signed its links and vouched for ${checked.length} thing${checked.length > 1 ? 's' : ''} on-chain. All check out.`; }
-    else { vKey = 'ok'; vText = 'CREATOR SIGNED'; vSub = `The deployer${c.creatorSource === 'jupiter dev' ? ' (per Jupiter)' : ''} signed its ${listOf(linkNames(c.creator.socials)) || 'links'}. Nothing else is vouched for.`; }
+    else if (checked.length) { vKey = 'ok'; vText = 'CREATOR SIGNED'; vSub = `The deployer signed its links and vouched for ${checked.length} thing${checked.length > 1 ? 's' : ''} on-chain. All check out.${openTxt}`; }
+    else { vKey = 'ok'; vText = 'CREATOR SIGNED'; vSub = `The deployer${c.creatorSource === 'jupiter dev' ? ' (per Jupiter)' : ''} signed its ${listOf(linkNames(c.creator.socials)) || 'links'}.${openN ? ` It also vouched for ${openN} thing${openN > 1 ? 's' : ''} on-chain that could not be checked right now; read again in a minute.` : ' Nothing else is vouched for.'}`; }
 
     /* 2. headline: the card in one breath, plain words */
     const h = [];
@@ -483,7 +485,7 @@
         return `<a href="${link}" target="_blank" rel="noopener">${esc(short(x.value))}</a>${x.why ? ' <span class="mute">' + esc(x.why) + '</span>' : ''}${x.byCreator === false ? ' <span class="bad">not sent by creator</span>' : ''}`;
       }).join('<br>');
       const anyFail = arr.some((x) => x.ok === false), allOk = k !== 'devWallets' && arr.length && arr.every((x) => x.ok === true);
-      const s = anyFail ? '<span class="bad">FAILED</span>' : allOk ? '<span class="ok">ok</span>' : '<span class="mute">self-declared</span>';
+      const s = anyFail ? '<span class="bad">FAILED</span>' : arr.some((x) => x.ok === null) ? '<span class="mute">not checked</span>' : allOk ? '<span class="ok">ok</span>' : '<span class="mute">self-declared</span>';
       out.push(row(NAME[k] || esc(k), d, s, true));
     }
     return out;
