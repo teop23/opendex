@@ -2,7 +2,7 @@
    Every RPC and HTTP answer is hand-built in tests/fixtures/fake-chain.mjs. No network. */
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { OpenDex, RPC, addr, sig, memoIx, burnIx, tx, memoText, memoTx, mintAccount, installFake, TOKEN_2022 } from './fixtures/fake-chain.mjs';
+import { OpenDex, RPC, addr, sig, memoIx, burnIx, tx, memoText, memoTx, mintAccount, installFake, TOKEN_2022, TOKEN_LEGACY } from './fixtures/fake-chain.mjs';
 
 const { memoFor, verifyClaims, creatorUpdate, feed, linkLabel, MEMO_PREFIX, INBOX } = OpenDex;
 const CREATOR = addr(1);
@@ -476,6 +476,40 @@ describe('verifyClaims: an RPC error is "unknown" (ok: null), never a pass and n
     const out = await verifyClaims({ lpBurn: S }, CREATOR, RPC);
     assert.equal(out.lpBurn.ok, true);
     assert.equal(n, 2);
+  });
+});
+
+/* ------------------------------------------------------------------ creator wallet fallback */
+describe('build: the creator wallet is never a shared launchpad authority or an immutable one', () => {
+  const PUMP = 'TSLvdd1pWpHVjahSpsvCXUbgwsL3JAcvokwaKt1eokM';
+  const base = { jupiter: () => [], rugcheck: {}, dexOrders: { orders: [], boosts: [] }, dexPairs: [] };
+  it('raw path: Jupiter has no entry and the update authority is the pump.fun program: no creator wallet, no history read for it', async () => {
+    const mintAcc = mintAccount(TOKEN_2022, { extensions: [{ extension: 'tokenMetadata', state: { name: 'N', symbol: 'S', uri: '', updateAuthority: PUMP } }] });
+    useFake({ ...base, accounts: { [MINT]: mintAcc } });
+    const c = await OpenDex.build(MINT, { rpc: RPC });
+    assert.equal(c.creatorWallet, null);
+    assert.equal(c.creatorSource, null);
+    assert.ok(!fake.rpcMethods.includes('getSignaturesForAddress:' + PUMP));
+  });
+  const das = (extra) => () => ({ token_info: { token_program: TOKEN_LEGACY, supply: 1, decimals: 6 }, content: { metadata: { name: 'N', symbol: 'S' } }, ...extra });
+  it('DAS path: immutable metadata gives no update authority, even when DAS lists one', async () => {
+    useFake({ ...base, das: das({ mutable: false, authorities: [{ address: CREATOR }] }), accounts: { [MINT]: mintAccount() } });
+    const c = await OpenDex.build(MINT, { rpc: RPC, creatorUpdate: false });
+    assert.equal(c.chain.updateAuthority, null);
+    assert.equal(c.chain.immutable, true);
+    assert.equal(c.creatorWallet, null);
+  });
+  it('DAS path: mutable metadata keeps its update authority as the creator wallet fallback', async () => {
+    useFake({ ...base, das: das({ mutable: true, authorities: [{ address: CREATOR }] }), accounts: { [MINT]: mintAccount() } });
+    const c = await OpenDex.build(MINT, { rpc: RPC, creatorUpdate: false });
+    assert.equal(c.creatorWallet, CREATOR);
+  });
+  it('feed: a memo for a pump.fun token Jupiter does not know is "creator unknown", not "NOT the creator wallet"', async () => {
+    const mintAcc = mintAccount(TOKEN_2022, { extensions: [{ extension: 'tokenMetadata', state: { name: 'N', symbol: 'S', uri: '', updateAuthority: PUMP } }] });
+    const S = sig(77);
+    useFake({ ...base, accounts: { [MINT]: mintAcc }, sigs: { [INBOX]: [{ signature: S, err: null, blockTime: 1700000000 }] }, txs: { [S]: memoTx(CREATOR, { mint: MINT }) } });
+    const [e] = await feed(RPC, 10);
+    assert.equal(e.creatorOk, null);
   });
 });
 
