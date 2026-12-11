@@ -56,7 +56,7 @@ function html(s, img, mint) {
     s.holders == null ? null : chip('holders', s.holders.toLocaleString('en-US'), C.ink),
   ].filter(Boolean).join('');
   const links = s.signedLinks.length ? 'creator-signed: ' + s.signedLinks.join(' · ') : s.launchLinks.length ? 'self-reported at launch: ' + s.launchLinks.join(' · ') : 'none on-chain';
-  const receipt = s.paid ? `Dexscreener receipt: paid ${String(s.paidAt).slice(0, 10)}` : 'no Dexscreener receipt';
+  const receipt = s.paid ? `Dexscreener receipt: paid ${String(s.paidAt).slice(0, 10)}` : s.paid === false ? 'no Dexscreener receipt' : 'Dexscreener receipt: not checked';
   const sym = s.symbol ? '$' + esc(s.symbol) : esc(short(mint));
   return `
   <div style="display:flex;flex-direction:column;width:1200px;height:630px;background:${C.bg};color:${C.ink};font-family:'JetBrains Mono';padding:48px 56px">

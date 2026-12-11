@@ -294,7 +294,8 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 
   async function dexscreener(mint) {
     const [orders, pairs] = await Promise.all([
-      fetchJson(`https://api.dexscreener.com/orders/v1/solana/${mint}`).catch(() => ({ orders: [], boosts: [] })),
+      // a token with no orders gets 200 {"orders":[],"boosts":[]}, so a failure here is an outage: let it reach errors.dex instead of reading as "not paid"
+      fetchJson(`https://api.dexscreener.com/orders/v1/solana/${mint}`),
       fetchJson(`https://api.dexscreener.com/token-pairs/v1/solana/${mint}`).catch(() => []),
     ]);
     const profile = (orders.orders || []).filter((o) => o.type === 'tokenProfile');

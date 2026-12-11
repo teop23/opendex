@@ -44,7 +44,7 @@ const res = (body, status = 200) => ({ ok: status >= 200 && status < 300, status
 /* state: { sigs:{addr:[{signature,err,memo,blockTime}]}, txs:{sig:tx|null}, accounts:{addr:value|null},
             txErrors:{sig:message}, accountErrors:{addr:message}, rpcStatus:number, das:fn,
             failPaths:[path] (rpc.test paths that answer 503), noHistoryPaths:[path] (paths with empty signature lists),
-            jupiter:fn(mint)->array|number, rugcheck:fn|obj, dexOrders:obj, dexPairs:array } */
+            jupiter:fn(mint)->array|number, rugcheck:fn|obj, dexOrders:obj, dexPairs:array, dexStatus:number (every Dexscreener call answers it) } */
 export function installFake(state = {}) {
   const real = globalThis.fetch;
   const calls = [];
@@ -95,6 +95,7 @@ export function installFake(state = {}) {
       return typeof r === 'number' ? res({}, r) : res(r);
     }
     if (u.host === 'api.rugcheck.xyz' && state.rugcheck) return res(typeof state.rugcheck === 'function' ? state.rugcheck() : state.rugcheck);
+    if (u.host === 'api.dexscreener.com' && state.dexStatus) return res({}, state.dexStatus);
     if (u.host === 'api.dexscreener.com' && (state.dexOrders || state.dexPairs)) {
       return res(u.pathname.startsWith('/orders') ? state.dexOrders || { orders: [], boosts: [] } : state.dexPairs || []);
     }

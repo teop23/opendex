@@ -28,7 +28,7 @@ export async function onRequestGet({ params, env, request, waitUntil }) {
       s.holders == null ? null : `${s.holders.toLocaleString('en-US')} holders`,
       s.launchLinks.length ? `launch links: ${s.launchLinks.join(', ')}` : 'no launch links',
       s.signedLinks.length ? `creator-signed: ${s.signedLinks.join(', ')}` : null,
-      s.paid ? `Dexscreener receipt ${String(s.paidAt).slice(0, 10)}` : 'no Dexscreener receipt',
+      s.paid ? `Dexscreener receipt ${String(s.paidAt).slice(0, 10)}` : s.paid === false ? 'no Dexscreener receipt' : null,
     ].filter(Boolean);
     desc = facts.join(' · ') + '. Not a safety score.';
   } catch (e) {
