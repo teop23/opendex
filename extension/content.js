@@ -75,7 +75,7 @@
     else if (rv.mint && rv.freeze) items.push('<span class="df-ok">mint &amp; freeze revoked</span>');
     else if (j || ch) items.push('<span class="df-muted">mint / freeze: unknown</span>');
     if (r) items.push(`rugcheck ${r.score ?? '—'}/100 · ${j && j.onCurve ? 'on ' + esc(j.launchpad) + ' curve, no LP yet' : 'LP locked ' + (r.lpLockedPct == null ? '—' : r.lpLockedPct.toFixed(0) + '%')}${r.risks.length ? ' · ' + esc(r.risks.map((x) => x.name).join(', ')) : ''}`);
-    if (d) items.push(d.paid ? `<span class="df-muted">Dexscreener receipt: $299 paid ${c.dex.paidAt ? c.dex.paidAt.toISOString().slice(0, 10) : ''}</span>` : `<span class="df-muted">Dexscreener receipt: none (links above are the same ones it would show after payment)</span>`);
+    if (d) items.push(d.paid ? `<span class="df-muted">Dexscreener receipt: $299 paid ${OpenDex.isoDay(c.dex.paidAt)}</span>` : `<span class="df-muted">Dexscreener receipt: none (links above are the same ones it would show after payment)</span>`);
     el.innerHTML = `
       <div class="df-head"><b>opendex</b><span class="df-mono">${esc(short(c.mint))}</span><button type="button" class="df-x" aria-label="close">×</button></div>
       <ul>${items.map((x) => `<li>${x}</li>`).join('')}</ul>`;
