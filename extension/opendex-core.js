@@ -220,6 +220,9 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
   const SHARED_AUTHORITIES = { TSLvdd1pWpHVjahSpsvCXUbgwsL3JAcvokwaKt1eokM: 'pump.fun program' };
   const ownAuthority = (a) => (a && !SHARED_AUTHORITIES[a] ? a : null);
 
+  /* YYYY-MM-DD from a Date or an ISO string (edge cards arrive as JSON); '' when missing or invalid. */
+  const isoDay = (d) => { if (d == null) return ''; const t = new Date(d); return isNaN(t) ? '' : t.toISOString().slice(0, 10); };
+
   /* Mint and freeze state for a card: true revoked, false live, null unknown. Jupiter's audit booleans first,
      then the chain read; a missing field is unknown, never "live". */
   const revoked = (card) => {
@@ -550,5 +553,5 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
     return 'website';
   }
 
-  root.OpenDex = { SHARED_AUTHORITIES, revoked, linkLabel, isAddress, build, onChain, onChainRaw, metadataPda, jupiter, rugcheck, dexscreener, creatorUpdate, verifyClaims, feed, memoFor, DEFAULT_RPC, MEMO_PROGRAM, MEMO_PREFIX, INBOX, SOCIAL_KEYS, CLAIM_KEYS, MEMO_MAX_BYTES };
+  root.OpenDex = { SHARED_AUTHORITIES, revoked, isoDay, linkLabel, isAddress, build, onChain, onChainRaw, metadataPda, jupiter, rugcheck, dexscreener, creatorUpdate, verifyClaims, feed, memoFor, DEFAULT_RPC, MEMO_PROGRAM, MEMO_PREFIX, INBOX, SOCIAL_KEYS, CLAIM_KEYS, MEMO_MAX_BYTES };
 })(typeof window !== 'undefined' ? window : globalThis);

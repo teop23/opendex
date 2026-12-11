@@ -479,6 +479,22 @@ describe('verifyClaims: an RPC error is "unknown" (ok: null), never a pass and n
   });
 });
 
+/* ------------------------------------------------------------------ dates */
+describe('isoDay: a date from a local build or from edge JSON', () => {
+  const { isoDay } = OpenDex;
+  it('a Date and its JSON string give the same day', () => {
+    const d = new Date('2026-01-02T10:00:00Z');
+    assert.equal(isoDay(d), '2026-01-02');
+    assert.equal(isoDay(JSON.parse(JSON.stringify(d))), '2026-01-02');
+  });
+  it('missing or invalid input gives an empty string, not a thrown RangeError', () => {
+    assert.equal(isoDay(null), '');
+    assert.equal(isoDay(undefined), '');
+    assert.equal(isoDay('not a date'), '');
+    assert.equal(isoDay(new Date(NaN)), '');
+  });
+});
+
 /* ------------------------------------------------------------------ mint and freeze authority */
 describe('revoked: mint and freeze state is true, false or unknown, never a guess', () => {
   const { revoked } = OpenDex;
