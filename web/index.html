@@ -346,8 +346,7 @@
     else if (unchecked) h.push('Signed links were not checked: the deployer wallet history could not be read.');
     else if (c.creatorWallet) h.push(`The wallet that deployed ${esc(sym)} has signed nothing; the links shown come from launch metadata and are unverified.`);
     else h.push(`No creator wallet is known for ${esc(sym)}, so no link can be verified.`);
-    const m = j && j.audit ? j.audit.mintAuthorityDisabled : ch ? ch.mintAuthority === null : null;
-    const f = j && j.audit ? j.audit.freezeAuthorityDisabled : ch ? ch.freezeAuthority === null : null;
+    const { mint: m, freeze: f } = OpenDex.revoked(c); // true revoked, false live, null unknown
     if (m === false) h.push('Mint authority is still live: the dev can print more supply.');
     else if (f === false) h.push('Freeze authority is still live: wallets can be frozen.');
     else if (m === true && f === true) h.push('Mint and freeze are revoked.');
@@ -365,7 +364,7 @@
       stat('liquidity', j.onCurve ? 'on curve' : fmtUsd(j.liquidity)),
       stat('top 10 hold', j.audit && j.audit.topHoldersPercentage != null ? j.audit.topHoldersPercentage.toFixed(1) + '%' : '—', j.audit && j.audit.topHoldersPercentage > 30 ? 'bad' : ''),
       stat('age', j.firstPool ? ago2(j.firstPool) : '—'),
-      stat('mint / freeze', m == null ? '—' : m && f ? 'revoked' : !m && !f ? 'both LIVE' : !m ? 'mint LIVE' : 'freeze LIVE', m && f ? 'ok' : 'bad'),
+      stat('mint / freeze', m === false && f === false ? 'both LIVE' : m === false ? 'mint LIVE' : f === false ? 'freeze LIVE' : m && f ? 'revoked' : '—', m === false || f === false ? 'bad' : m && f ? 'ok' : ''),
     ].join('') : '';
 
     /* 4. rows: one question per row, a sentence per answer, status in three states */
@@ -388,9 +387,9 @@
         : `Written into the token's metadata at launch${ch && ch.createdOn ? ' on ' + esc(ch.createdOn.replace(/^https?:\/\//, '')) : ''}; ${esc(authTxt)}. Anyone can write anything here, so they prove nothing.`}${c.errors.chain ? ' ' + esc(cleanErr(c.errors.chain)) : ''}</span>`,
       Object.keys((ch && ch.socials) || {}).length ? S.mute('self-reported') : ch && ch.error ? S.mute('unknown') : S.mute('none')));
 
-    if (m != null) rows.push(row('can the dev print or freeze',
-      `${m ? 'No more supply can be minted' : 'Mint authority is live: supply can grow'}. ${f ? 'No wallet can be frozen' : 'Freeze authority is live: wallets can be frozen'}.`,
-      m && f ? S.ok('revoked') : S.bad('LIVE')));
+    if (m != null || f != null) rows.push(row('can the dev print or freeze',
+      `${m === true ? 'No more supply can be minted' : m === false ? 'Mint authority is live: supply can grow' : 'Mint authority: unknown'}. ${f === true ? 'No wallet can be frozen' : f === false ? 'Freeze authority is live: wallets can be frozen' : 'Freeze authority: unknown'}.`,
+      m === false || f === false ? S.bad('LIVE') : m && f ? S.ok('revoked') : S.mute('unknown')));
 
     if (r) {
       const lp = j && j.onCurve

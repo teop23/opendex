@@ -208,6 +208,9 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
       tokenProgram: a.token_info && a.token_info.token_program,
       supply: a.token_info && a.token_info.supply,
       decimals: a.token_info && a.token_info.decimals,
+      // left undefined (unknown) when DAS does not include them, never guessed
+      ...('mint_authority' in a.token_info ? { mintAuthority: a.token_info.mint_authority || null } : {}),
+      ...('freeze_authority' in a.token_info ? { freezeAuthority: a.token_info.freeze_authority || null } : {}),
       updateAuthority,
     };
   }
@@ -216,6 +219,14 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
      so one is never taken as a token's creator wallet. */
   const SHARED_AUTHORITIES = { TSLvdd1pWpHVjahSpsvCXUbgwsL3JAcvokwaKt1eokM: 'pump.fun program' };
   const ownAuthority = (a) => (a && !SHARED_AUTHORITIES[a] ? a : null);
+
+  /* Mint and freeze state for a card: true revoked, false live, null unknown. Jupiter's audit booleans first,
+     then the chain read; a missing field is unknown, never "live". */
+  const revoked = (card) => {
+    const a = (card && card.jup && card.jup.audit) || {}, ch = (card && card.chain) || {};
+    const one = (k) => (typeof a[k + 'AuthorityDisabled'] === 'boolean' ? a[k + 'AuthorityDisabled'] : ch[k + 'Authority'] === undefined ? null : ch[k + 'Authority'] === null);
+    return { mint: one('mint'), freeze: one('freeze') };
+  };
 
   async function onChain(mint, rpcUrl) {
     let base, source = 'das';
@@ -539,5 +550,5 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
     return 'website';
   }
 
-  root.OpenDex = { SHARED_AUTHORITIES, linkLabel, isAddress, build, onChain, onChainRaw, metadataPda, jupiter, rugcheck, dexscreener, creatorUpdate, verifyClaims, feed, memoFor, DEFAULT_RPC, MEMO_PROGRAM, MEMO_PREFIX, INBOX, SOCIAL_KEYS, CLAIM_KEYS, MEMO_MAX_BYTES };
+  root.OpenDex = { SHARED_AUTHORITIES, revoked, linkLabel, isAddress, build, onChain, onChainRaw, metadataPda, jupiter, rugcheck, dexscreener, creatorUpdate, verifyClaims, feed, memoFor, DEFAULT_RPC, MEMO_PROGRAM, MEMO_PREFIX, INBOX, SOCIAL_KEYS, CLAIM_KEYS, MEMO_MAX_BYTES };
 })(typeof window !== 'undefined' ? window : globalThis);
