@@ -90,7 +90,7 @@ export function installFake(state = {}) {
       }
       if (method === 'getAsset') return state.das ? ok(state.das(params)) : fail('Method not found');
       // ledger reach: an archive RPC answers 0 (mainnet-beta does); a pruning one answers a recent slot (publicnode does)
-      if (method === 'getFirstAvailableBlock') return state.firstBlockError ? fail(state.firstBlockError) : ok(state.firstBlock || 0);
+      if (method === 'getFirstAvailableBlock') return state.firstBlockError ? fail(state.firstBlockError) : ok('firstBlock' in state ? state.firstBlock : 0);
       if (method === 'getSlot') return ok(state.slot || 480000000);
       return fail('unplanned method ' + method);
     }

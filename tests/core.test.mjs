@@ -601,6 +601,13 @@ describe('creatorUpdate: an RPC without transaction history is an error, not "no
       /could not tell how much history this RPC keeps/
     );
   });
+  it('an RPC that answers its ledger reach with null is an error, not "nobody signed"', async () => {
+    const S = sig(9);
+    await assert.rejects(
+      () => scan({ sigs: { [CREATOR]: [sigEntry(S)] }, txs: { [S]: tx({ payer: CREATOR, ixs: [] }) }, firstBlock: null }),
+      /could not tell how much history this RPC keeps/
+    );
+  });
   it('an RPC whose ledger starts long ago (archive, or more than ~230 days back) gives "nobody signed"', async () => {
     const S = sig(9);
     assert.equal(await scan({ sigs: { [CREATOR]: [sigEntry(S)] }, txs: { [S]: tx({ payer: CREATOR, ixs: [] }) }, firstBlock: 400000000, slot: 480200000 }), null);
@@ -740,13 +747,20 @@ describe('creatorUpdate: a memo counts only when the creator wallet signed it', 
     const r = await scan({ sigs: { [CREATOR]: [sigEntry(S1)] }, txs: { [S1]: tx({ payer: CREATOR, ixs: [ix] }) } });
     assert.equal(r, null);
   });
-  it('a missing transaction or an RPC error on one transaction is skipped, the scan continues', async () => {
-    const r = await scan({
+  it('a missing transaction or an RPC error newer than the found memo makes it NOT CHECKED: either could hold a newer update', async () => {
+    await assert.rejects(() => scan({
       sigs: { [CREATOR]: [sigEntry(S1), sigEntry(S2), sigEntry(S3)] },
       txs: { [S3]: memoTx(CREATOR, { mint: MINT, twitter: '@third' }) },
       txErrors: { [S2]: 'pruned' },
+    }), /2 newer creator transactions could not be read/);
+  });
+  it('an unreadable transaction older than the found memo does not matter', async () => {
+    const r = await scan({
+      sigs: { [CREATOR]: [sigEntry(S1), sigEntry(S2)] },
+      txs: { [S1]: memoTx(CREATOR, { mint: MINT, twitter: '@newest' }) },
+      txErrors: { [S2]: 'pruned' },
     });
-    assert.equal(r.signature, S3);
+    assert.equal(r.signature, S1);
   });
   it('no creator wallet gives null and makes no RPC call', async () => {
     const r = await scan({}, { dev: null });
@@ -756,12 +770,26 @@ describe('creatorUpdate: a memo counts only when the creator wallet signed it', 
   it('an empty signature list is an error: the RPC keeps no history (the creator wallet always has some)', async () => {
     await assert.rejects(() => scan({ sigs: { [CREATOR]: [] } }), /no transaction history/);
   });
-  it('only the newest maxTx memo transactions are fetched', async () => {
-    const r = await scan({
+  it('only the newest maxTx memo transactions are fetched; reaching the cap without a match is NOT CHECKED, not "nobody signed"', async () => {
+    await assert.rejects(() => scan({
       sigs: { [CREATOR]: [sigEntry(S1), sigEntry(S2)] },
       txs: { [S1]: memoTx(CREATOR, { mint: addr(55) }), [S2]: memoTx(CREATOR, { mint: MINT, twitter: '@too-old' }) },
-    }, { max: 1 });
-    assert.equal(r, null);
+    }, { max: 1 }), /memo transactions were checked/);
+    assert.equal(fake.rpcMethods.filter((m) => m.startsWith('getTransaction')).length, 1);
+  });
+  it('spam memos paid by another wallet that fill the cap make the card NOT CHECKED, not "nobody signed" (review finding 3)', async () => {
+    const spam = Array.from({ length: 25 }, (_, i) => sig(400 + i));
+    const S = sig(500);
+    const txs = Object.fromEntries(spam.map((n) => [n, memoTx(OTHER, { mint: MINT, twitter: '@fake' })]));
+    txs[S] = memoTx(CREATOR, { mint: MINT, twitter: '@real' });
+    await assert.rejects(() => scan({ sigs: { [CREATOR]: [...spam.map((n) => sigEntry(n)), sigEntry(S)] }, txs }), /memo transactions were checked/);
+  });
+  it('a newer creator transaction that could not be read hides any newer update: NOT CHECKED, not the older memo', async () => {
+    await assert.rejects(() => scan({
+      sigs: { [CREATOR]: [sigEntry(S1), sigEntry(S2)] },
+      txErrors: { [S1]: 'busy' },
+      txs: { [S2]: memoTx(CREATOR, { mint: MINT, twitter: '@older' }) },
+    }), /could not be read/);
   });
   it('30 newer transactions without a memo do not hide a signed update, and are not fetched', async () => {
     const noise = Array.from({ length: 30 }, (_, i) => sig(200 + i));
