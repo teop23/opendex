@@ -272,7 +272,12 @@ describe('functions/t/[mint].js: meta tags', () => {
 
 describe('functions/_lib/card.js: verdict', () => {
   const claim = (ok) => ({ value: 'x', ok, why: '' });
-  it('no creator memo: NO SIGNED LINKS', () => assert.equal(verdict({ creator: null }).key, 'none'));
+  it('no creator memo: NO SIGNED LINKS', () => assert.equal(verdict({ creator: null, creatorWallet: addr(1), errors: {} }).key, 'none'));
+  it('no creator wallet known: nothing was checked, so it is not "creator has not published"', () => {
+    const v = verdict({ creator: null, creatorWallet: null, errors: {} });
+    assert.equal(v.key, 'unknown');
+    assert.match(v.detail, /no creator wallet is known/);
+  });
   it('creator history could not be read: NOT CHECKED, never NO SIGNED LINKS', () => {
     const v = verdict({ creator: null, creatorWallet: addr(1), errors: { creator: 'getSignaturesForAddress: this RPC returned no transaction history' } });
     assert.equal(v.key, 'unchecked');
