@@ -363,19 +363,23 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
     const sigs = await rpc(rpcUrl, 'getSignaturesForAddress', [dev, { limit: maxTx }]);
     // the creator wallet signed the token creation, so it always has history; an empty answer means this RPC keeps none (publicnode does this), not that nobody signed
     if (!Array.isArray(sigs) || !sigs.length) throw new Error('this RPC returned no transaction history for the creator wallet, so signed links could not be checked; set an RPC that keeps history');
+    let unread = 0, asked = 0;
     for (const s of sigs) {
       if (s.err) continue;
       if (s.memo && !s.memo.includes(MEMO_PREFIX)) continue; // cheap pre-filter when RPC returns memo
       let tx;
+      asked++;
       try {
         tx = await rpc(rpcUrl, 'getTransaction', [
           s.signature,
           { encoding: 'jsonParsed', maxSupportedTransactionVersion: 1 },
         ]);
       } catch (e) {
+        unread++;
         continue;
       }
-      if (!tx) continue;
+      if (!tx) { unread++; continue; } // listed in history but not returned: pruned or behind, so unknown
+
       const keys = tx.transaction.message.accountKeys || [];
       const payer = keys[0] && (keys[0].pubkey || keys[0]);
       if (payer !== dev) continue; // only the creator key may publish
@@ -400,6 +404,8 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
         }
       }
     }
+    // a memo may sit in a transaction that could not be read: "nobody signed" would be a guess
+    if (unread) throw new Error(`${unread} of ${asked} creator transactions could not be read, so signed links could not be checked`);
     return null;
   }
 

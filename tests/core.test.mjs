@@ -494,6 +494,14 @@ describe('creatorUpdate: an RPC without transaction history is an error, not "no
     const S = sig(9);
     assert.equal(await scan({ sigs: { [CREATOR]: [sigEntry(S)] }, txs: { [S]: tx({ payer: CREATOR, ixs: [] }) } }), null);
   });
+  it('every creator transaction failing to load is an error, not "nobody signed"', async () => {
+    const S = sig(9), T = sig(10);
+    await assert.rejects(() => scan({ sigs: { [CREATOR]: [sigEntry(S), sigEntry(T)] }, txErrors: { [S]: 'busy', [T]: 'busy' } }), /2 of 2 creator transactions could not be read/);
+  });
+  it('a transaction the RPC lists but returns as null counts as unreadable too', async () => {
+    const S = sig(9);
+    await assert.rejects(() => scan({ sigs: { [CREATOR]: [sigEntry(S)] }, txs: {} }), /1 of 1 creator transactions could not be read/);
+  });
   it('build() carries the error in errors.creator and leaves creator null', async () => {
     useFake({ accounts: { [MINT]: mintAccount() }, jupiter: () => [{ id: MINT, dev: CREATOR, name: 'T', symbol: 'T' }], rugcheck: {}, dexOrders: [], dexPairs: [], sigs: {} });
     const c = await OpenDex.build(MINT, { rpc: RPC });
@@ -648,7 +656,7 @@ describe('creatorUpdate: a memo counts only when the creator wallet signed it', 
   it('only the newest maxTx signatures are looked at', async () => {
     const r = await scan({
       sigs: { [CREATOR]: [sigEntry(S1), sigEntry(S2)] },
-      txs: { [S2]: memoTx(CREATOR, { mint: MINT, twitter: '@too-old' }) },
+      txs: { [S1]: tx({ payer: CREATOR, ixs: [] }), [S2]: memoTx(CREATOR, { mint: MINT, twitter: '@too-old' }) },
     }, { max: 1 });
     assert.equal(r, null);
   });
