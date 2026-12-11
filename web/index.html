@@ -758,7 +758,7 @@
       msg.textContent = '';
       try {
         await conn.confirmTransaction({ signature, ...(await conn.getLatestBlockhash()) }, 'confirmed');
-        done.innerHTML = `<b>confirmed.</b> ${txLink} · every reader now shows these links as creator-signed. Rebuilding the card…`;
+        done.innerHTML = `<b>confirmed.</b> ${txLink} · rebuilding the card to check it reads the update…`;
         window.__keepSent = true; try { await run(card.mint, { fresh: true }); } finally { window.__keepSent = false; }
         // say "shows" only when the rebuilt card really carries this memo; history readers can lag a confirmed tx
         const shown = window.__card && window.__card.creator && window.__card.creator.signature === signature;
