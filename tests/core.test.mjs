@@ -580,6 +580,31 @@ describe('creatorUpdate: an RPC without transaction history is an error, not "no
     const S = sig(9);
     await assert.rejects(() => scan({ sigs: { [CREATOR]: [sigEntry(S)] }, txs: {} }), /1 of 1 creator transactions could not be read/);
   });
+  // publicnode keeps about the last day of a wallet's history (probed 2026-12-11: 12 of 1000+ signatures for the Fartcoin deployer,
+  // 54 of 1000+ with 1 of 10 memos for another), so a memo older than that is invisible and "nobody signed" would be a guess
+  it('a pruning RPC (ledger starts at a recent slot) with no memo in what it kept is an error, not "nobody signed"', async () => {
+    const S = sig(9);
+    await assert.rejects(
+      () => scan({ sigs: { [CREATOR]: [sigEntry(S)] }, txs: { [S]: tx({ payer: CREATOR, ixs: [] }) }, firstBlock: 479600000, slot: 480200000 }),
+      /keeps only recent history/
+    );
+  });
+  it('a pruning RPC still returns a memo it can see: the newest memo is the one that counts and pruning drops only older ones', async () => {
+    const S = sig(9);
+    const r = await scan({ sigs: { [CREATOR]: [sigEntry(S)] }, txs: { [S]: memoTx(CREATOR, { mint: MINT, twitter: '@a' }) }, firstBlock: 479600000, slot: 480200000 });
+    assert.equal(r.signature, S);
+  });
+  it('an RPC whose ledger reach cannot be read is an error, not "nobody signed"', async () => {
+    const S = sig(9);
+    await assert.rejects(
+      () => scan({ sigs: { [CREATOR]: [sigEntry(S)] }, txs: { [S]: tx({ payer: CREATOR, ixs: [] }) }, firstBlockError: 'Method not found' }),
+      /could not tell how much history this RPC keeps/
+    );
+  });
+  it('an RPC whose ledger starts long ago (archive, or more than ~230 days back) gives "nobody signed"', async () => {
+    const S = sig(9);
+    assert.equal(await scan({ sigs: { [CREATOR]: [sigEntry(S)] }, txs: { [S]: tx({ payer: CREATOR, ixs: [] }) }, firstBlock: 400000000, slot: 480200000 }), null);
+  });
   it('build() carries the error in errors.creator and leaves creator null', async () => {
     useFake({ accounts: { [MINT]: mintAccount() }, jupiter: () => [{ id: MINT, dev: CREATOR, name: 'T', symbol: 'T' }], rugcheck: {}, dexOrders: [], dexPairs: [], sigs: {} });
     const c = await OpenDex.build(MINT, { rpc: RPC });
