@@ -479,6 +479,34 @@ describe('verifyClaims: an RPC error is "unknown" (ok: null), never a pass and n
   });
 });
 
+/* ------------------------------------------------------------------ mint and freeze authority */
+describe('revoked: mint and freeze state is true, false or unknown, never a guess', () => {
+  const { revoked } = OpenDex;
+  it('Jupiter audit booleans win', () => {
+    assert.deepEqual(revoked({ jup: { audit: { mintAuthorityDisabled: true, freezeAuthorityDisabled: false } }, chain: { mintAuthority: CREATOR, freezeAuthority: null } }), { mint: true, freeze: false });
+  });
+  it('an audit without the fields falls back to the chain read, not to "live"', () => {
+    assert.deepEqual(revoked({ jup: { audit: {} }, chain: { mintAuthority: null, freezeAuthority: CREATOR } }), { mint: true, freeze: false });
+  });
+  it('a chain read that does not say (DAS without the fields) is unknown, not live', () => {
+    assert.deepEqual(revoked({ jup: null, chain: { name: 'N' } }), { mint: null, freeze: null });
+  });
+  it('no data at all is unknown', () => assert.deepEqual(revoked({}), { mint: null, freeze: null }));
+  it('the DAS path reads mint and freeze authority from token_info when present', async () => {
+    useFake({ jupiter: () => [], rugcheck: {}, dexOrders: { orders: [], boosts: [] }, dexPairs: [], accounts: { [MINT]: mintAccount() },
+      das: () => ({ token_info: { token_program: TOKEN_LEGACY, supply: 1, decimals: 6, mint_authority: CREATOR, freeze_authority: null }, content: { metadata: { name: 'N', symbol: 'S' } } }) });
+    const c = await OpenDex.build(MINT, { rpc: RPC, creatorUpdate: false });
+    assert.equal(c.chain.source, 'das');
+    assert.deepEqual(revoked(c), { mint: false, freeze: true });
+  });
+  it('the DAS path without those fields leaves them unknown', async () => {
+    useFake({ jupiter: () => [], rugcheck: {}, dexOrders: { orders: [], boosts: [] }, dexPairs: [], accounts: { [MINT]: mintAccount() },
+      das: () => ({ token_info: { token_program: TOKEN_LEGACY, supply: 1, decimals: 6 }, content: { metadata: { name: 'N', symbol: 'S' } } }) });
+    const c = await OpenDex.build(MINT, { rpc: RPC, creatorUpdate: false });
+    assert.deepEqual(revoked(c), { mint: null, freeze: null });
+  });
+});
+
 /* ------------------------------------------------------------------ creator wallet fallback */
 describe('build: the creator wallet is never a shared launchpad authority or an immutable one', () => {
   const PUMP = 'TSLvdd1pWpHVjahSpsvCXUbgwsL3JAcvokwaKt1eokM';

@@ -69,9 +69,11 @@
     }
     if (j) {
       items.push(`${j.verified ? '<span class="df-ok">Jupiter verified</span>' : '<span class="df-muted">not Jupiter verified</span>'} · organic ${j.organicScore == null ? '—' : Math.round(j.organicScore)} · holders ${j.holders ?? '—'} · dev mints ${j.audit && j.audit.devMints != null ? j.audit.devMints : '—'}`);
-      const ok = j.audit && j.audit.mintAuthorityDisabled && j.audit.freezeAuthorityDisabled;
-      items.push(ok ? '<span class="df-ok">mint &amp; freeze revoked</span>' : '<span class="df-bad">mint or freeze authority live</span>');
     }
+    const rv = OpenDex.revoked(c); // true revoked, false live, null unknown
+    if (rv.mint === false || rv.freeze === false) items.push('<span class="df-bad">mint or freeze authority live</span>');
+    else if (rv.mint && rv.freeze) items.push('<span class="df-ok">mint &amp; freeze revoked</span>');
+    else if (j || ch) items.push('<span class="df-muted">mint / freeze: unknown</span>');
     if (r) items.push(`rugcheck ${r.score ?? '—'}/100 · ${j && j.onCurve ? 'on ' + esc(j.launchpad) + ' curve, no LP yet' : 'LP locked ' + (r.lpLockedPct == null ? '—' : r.lpLockedPct.toFixed(0) + '%')}${r.risks.length ? ' · ' + esc(r.risks.map((x) => x.name).join(', ')) : ''}`);
     if (d) items.push(d.paid ? `<span class="df-muted">Dexscreener receipt: $299 paid ${c.dex.paidAt ? c.dex.paidAt.toISOString().slice(0, 10) : ''}</span>` : `<span class="df-muted">Dexscreener receipt: none (links above are the same ones it would show after payment)</span>`);
     el.innerHTML = `

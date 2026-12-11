@@ -48,6 +48,12 @@ describe('functions/_lib/card.js: getCard and summary', () => {
     assert.equal(s.mintRevoked, true);
     assert.deepEqual(s.signedLinks, ['X']);
   });
+  it('a Jupiter audit without the authority fields is unknown in the summary, not LIVE', async () => {
+    const { card } = await build({ jupiter: (m) => [{ id: m, name: 'Test', symbol: 'TST', dev: CREATOR, audit: {} }] });
+    const s = summary({ ...card, chain: { ...card.chain, mintAuthority: undefined, freezeAuthority: undefined } });
+    assert.equal(s.mintRevoked, null);
+    assert.equal(s.freezeRevoked, null);
+  });
   it('a complete read is cached in the KV store and listed in the feed', async () => {
     const { env } = await build();
     assert.ok(env.OPENDEX_CACHE.m.has('card:' + MINT));
