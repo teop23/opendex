@@ -44,6 +44,7 @@ const res = (body, status = 200) => ({ ok: status >= 200 && status < 300, status
 /* state: { sigs:{addr:[{signature,err,memo,blockTime}]}, txs:{sig:tx|null}, accounts:{addr:value|null},
             txErrors:{sig:message}, accountErrors:{addr:message}, rpcStatus:number, das:fn,
             failPaths:[path] (rpc.test paths that answer 503), noHistoryPaths:[path] (paths with empty signature lists),
+            firstBlock:number (getFirstAvailableBlock, default 0 = archive), firstBlockError:message, slot:number (getSlot),
             jupiter:fn(mint)->array|number, rugcheck:fn|obj, dexOrders:obj, dexPairs:array, dexStatus:number (every Dexscreener call answers it) } */
 export function installFake(state = {}) {
   const real = globalThis.fetch;
@@ -88,6 +89,9 @@ export function installFake(state = {}) {
         return ok({ value: a === undefined ? null : a });
       }
       if (method === 'getAsset') return state.das ? ok(state.das(params)) : fail('Method not found');
+      // ledger reach: an archive RPC answers 0 (mainnet-beta does); a pruning one answers a recent slot (publicnode does)
+      if (method === 'getFirstAvailableBlock') return state.firstBlockError ? fail(state.firstBlockError) : ok(state.firstBlock || 0);
+      if (method === 'getSlot') return ok(state.slot || 480000000);
       return fail('unplanned method ' + method);
     }
     if (u.host === 'lite-api.jup.ag' && state.jupiter) {

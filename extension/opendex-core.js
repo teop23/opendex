@@ -434,7 +434,23 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
     if (unread) throw new Error(`${unread} of ${asked} creator transactions could not be read, so signed links could not be checked`);
     // a full page means older history exists that was not looked at
     if (sigs.length >= HISTORY) throw new Error(`no opendex memo in the last ${HISTORY} creator transactions; older history was not checked`);
+    // a short list proves "nobody signed" only on an RPC that keeps old history; a pruning one (publicnode) drops older memos
+    await assertFullLedger(rpcUrl);
     return null;
+  }
+
+  /* An archive RPC reports its first block at or near genesis (mainnet-beta answers 0); a pruning node reports a recent slot
+     (publicnode: about 600k slots, under 3 days, probed 2026-12-11). Ledger reach under PRUNED_SLOTS (~230 days) counts as pruned. */
+  const PRUNED_SLOTS = 50000000;
+  async function assertFullLedger(rpcUrl) {
+    let first, now;
+    try {
+      [first, now] = await Promise.all([rpc(rpcUrl, 'getFirstAvailableBlock', []), rpc(rpcUrl, 'getSlot', [])]);
+    } catch (e) {
+      throw new Error('no opendex memo in what this RPC returned, and it could not tell how much history this RPC keeps, so signed links could not be checked');
+    }
+    if (typeof first !== 'number' || typeof now !== 'number') throw new Error('no opendex memo in what this RPC returned, and it could not tell how much history this RPC keeps, so signed links could not be checked');
+    if (first > 0 && now - first < PRUNED_SLOTS) throw new Error('no opendex memo in what this RPC returned, but it keeps only recent history, so older signed links could not be checked; set an RPC that keeps history');
   }
 
   async function build(mint, opts = {}) {
