@@ -558,12 +558,13 @@
   window.addEventListener('hashchange', () => { if (location.hash === '#creator') return openWrite(); const h = mintFromUrl(); if (h && h !== $('#mint').value) { $('#mint').value = h; run(h); } });
 
   /* Edge cache first (same core, shared result, feeds "recently checked"); the browser build is the fallback. */
-  async function fromEdge(mint) {
+  async function fromEdge(mint, fresh = false) {
     if (location.protocol === 'file:' || $('#rpc').value.trim()) return null;
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), 20000);
     try {
-      const r = await fetch(`/api/card/${mint}`, { signal: ctl.signal });
+      // fresh: skip the 10-minute edge copy and the 60 s HTTP cache (used right after the dev publishes)
+      const r = await fetch(`/api/card/${mint}${fresh ? '?fresh=1' : ''}`, { signal: ctl.signal, cache: fresh ? 'no-store' : 'default' });
       if (!r.ok) return null;
       const c = await r.json();
       if (!c || c.error || !c.mint || (c.cache && c.cache.partial)) return null; // throttled at the edge: build here instead
@@ -607,7 +608,7 @@
     $('#go').disabled = true; $('#card').hidden = true; $('#foot').hidden = true;
     try {
       if (!MINT_RE.test(mint)) throw new Error('not a Solana mint address. Paste the mint (contract) address, or a token or Dexscreener link.');
-      let c = (await fromEdge(mint)) || (await OpenDex.build(mint, { rpc: $('#rpc').value.trim() || undefined }));
+      let c = (await fromEdge(mint, !!opts.fresh)) || (await OpenDex.build(mint, { rpc: $('#rpc').value.trim() || undefined }));
       if (!c.chain && /^not a token/.test(c.errors.chain || '')) {
         const fromPair = await mintFromPair(mint);
         if (fromPair) { st.textContent = 'that is a Dexscreener pair, reading its token…'; mint = fromPair; $('#mint').value = mint; c = (await fromEdge(mint)) || (await OpenDex.build(mint, { rpc: $('#rpc').value.trim() || undefined })); }
@@ -758,10 +759,14 @@
       try {
         await conn.confirmTransaction({ signature, ...(await conn.getLatestBlockhash()) }, 'confirmed');
         done.innerHTML = `<b>confirmed.</b> ${txLink} · every reader now shows these links as creator-signed. Rebuilding the card…`;
-        window.__keepSent = true; try { await run(card.mint); } finally { window.__keepSent = false; }
-        done.innerHTML = `<b>confirmed.</b> ${txLink} · the card above now shows this update as creator-signed.`;
+        window.__keepSent = true; try { await run(card.mint, { fresh: true }); } finally { window.__keepSent = false; }
+        // say "shows" only when the rebuilt card really carries this memo; history readers can lag a confirmed tx
+        const shown = window.__card && window.__card.creator && window.__card.creator.signature === signature;
+        done.innerHTML = shown
+          ? `<b>confirmed.</b> ${txLink} · the card above now shows this update as creator-signed.`
+          : `<b>confirmed.</b> ${txLink} · the card above does not show it yet: transaction history can lag a minute behind. Reload the card then.`;
         $('#card').scrollIntoView({ block: 'start' });
-        toast('card rebuilt');
+        toast(shown ? 'card rebuilt' : 'confirmed, card not updated yet');
       } catch (e) {
         done.innerHTML = `<b>sent.</b> ${txLink} · confirmation not seen yet (${esc(String(e.message || e))}); reload the card in a minute.`;
       }
