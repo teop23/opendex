@@ -197,7 +197,8 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
     if (!a || !a.token_info) throw new Error('DAS: no token_info');
     const c = a.content || {};
     const ext = (a.mint_extensions && a.mint_extensions.metadata) || {};
-    const updateAuthority =
+    // immutable metadata has no one who can update it, whatever DAS lists under authorities (matches the raw path)
+    const updateAuthority = a.mutable === false ? null :
       ext.update_authority || (a.authorities && a.authorities[0] && a.authorities[0].address) || null;
     return {
       name: (c.metadata && c.metadata.name) || ext.name || '',
@@ -210,6 +211,11 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
       updateAuthority,
     };
   }
+
+  /* Program-owned authorities shared by every token of a launchpad: they edit metadata, but no dev ever signs as them,
+     so one is never taken as a token's creator wallet. */
+  const SHARED_AUTHORITIES = { TSLvdd1pWpHVjahSpsvCXUbgwsL3JAcvokwaKt1eokM: 'pump.fun program' };
+  const ownAuthority = (a) => (a && !SHARED_AUTHORITIES[a] ? a : null);
 
   async function onChain(mint, rpcUrl) {
     let base, source = 'das';
@@ -434,9 +440,9 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
       dex: val(3),
       errors: { chain: err(0), jup: err(1), rug: err(2), dex: err(3) },
       creator: null,
-      creatorWallet: (val(1) && val(1).dev) || (val(0) && val(0).updateAuthority) || null,
-      // where the creator wallet came from: Jupiter's dev field, else the Metaplex update authority
-      creatorSource: val(1) && val(1).dev ? 'jupiter dev' : val(0) && val(0).updateAuthority ? 'update authority' : null,
+      creatorWallet: (val(1) && val(1).dev) || ownAuthority(val(0) && val(0).updateAuthority) || null,
+      // where the creator wallet came from: Jupiter's dev field, else the update authority when it belongs to this token alone
+      creatorSource: val(1) && val(1).dev ? 'jupiter dev' : ownAuthority(val(0) && val(0).updateAuthority) ? 'update authority' : null,
       builtAt: new Date(),
     };
     if (card.creatorWallet && opts.creatorUpdate !== false) {
@@ -482,7 +488,7 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
           try {
             const j = await jupiter(body.mint);
             let creator = j && j.dev;
-            if (!creator) { const c = await onChainRaw(body.mint, rpcUrl); creator = c.updateAuthority; entry.name = c.name; entry.symbol = c.symbol; }
+            if (!creator) { const c = await onChainRaw(body.mint, rpcUrl); creator = ownAuthority(c.updateAuthority); entry.name = c.name; entry.symbol = c.symbol; }
             if (j) { entry.name = j.raw.name; entry.symbol = j.raw.symbol; entry.image = j.raw.icon; }
             entry.creatorOk = creator ? creator === payer : null; // no known creator: unknown, not "not the creator"
           } catch (e) {
@@ -533,5 +539,5 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
     return 'website';
   }
 
-  root.OpenDex = { linkLabel, isAddress, build, onChain, onChainRaw, metadataPda, jupiter, rugcheck, dexscreener, creatorUpdate, verifyClaims, feed, memoFor, DEFAULT_RPC, MEMO_PROGRAM, MEMO_PREFIX, INBOX, SOCIAL_KEYS, CLAIM_KEYS, MEMO_MAX_BYTES };
+  root.OpenDex = { SHARED_AUTHORITIES, linkLabel, isAddress, build, onChain, onChainRaw, metadataPda, jupiter, rugcheck, dexscreener, creatorUpdate, verifyClaims, feed, memoFor, DEFAULT_RPC, MEMO_PROGRAM, MEMO_PREFIX, INBOX, SOCIAL_KEYS, CLAIM_KEYS, MEMO_MAX_BYTES };
 })(typeof window !== 'undefined' ? window : globalThis);
