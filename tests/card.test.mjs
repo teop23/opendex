@@ -5,6 +5,8 @@ import { addr, sig, memoTx, mintAccount, installFake, OpenDex } from './fixtures
 import { getCard, getUpdates, summary, verdict, readFeed, short } from '../functions/_lib/card.js';
 import { onRequestGet } from '../functions/api/feed.js';
 import { onRequestGet as tPage } from '../functions/t/[mint].js';
+import { onRequestGet as cardApi } from '../functions/api/card/[mint].js';
+import { onRequestGet as updatesApi } from '../functions/api/updates.js';
 
 const SECRET = 'SECRETKEY123';
 const KEYED = `https://rpc.test/?api-key=${SECRET}`;
@@ -253,6 +255,36 @@ describe('functions/_lib/card.js: getUpdates (creator updates from the inbox, re
     assert.equal(cached, true);
     assert.equal(items.length, 1);
     assert.match(error, /HTTP 503/);
+  });
+});
+
+describe('functions/api/card/[mint].js and api/updates.js: the handlers', () => {
+  const call = (handler, url, env, params = {}) => handler({ params, env, request: new Request(url), waitUntil: () => {} });
+  it('/api/card serves a fresh KV copy without fetching, and ?fresh rebuilds it', async () => {
+    fake = installFake(state());
+    const env = { OPENDEX_CACHE: kv(), RPC_URLS: KEYED };
+    const first = await (await call(cardApi, 'https://o.test/api/card/' + MINT, env, { mint: MINT })).json();
+    assert.equal(first.cache.hit, false);
+    const n = fake.calls.length;
+    const second = await (await call(cardApi, 'https://o.test/api/card/' + MINT, env, { mint: MINT })).json();
+    assert.equal(second.cache.hit, true);
+    assert.equal(fake.calls.length, n);
+    const forced = await (await call(cardApi, 'https://o.test/api/card/' + MINT + '?fresh=1', env, { mint: MINT })).json();
+    assert.equal(forced.cache.hit, false);
+    assert.ok(fake.calls.length > n);
+    assert.ok(!JSON.stringify([first, second, forced]).includes(SECRET));
+  });
+  it('/api/card refuses a malformed mint with 400', async () => {
+    const r = await call(cardApi, 'https://o.test/api/card/nope', { OPENDEX_CACHE: kv() }, { mint: 'nope' });
+    assert.equal(r.status, 400);
+  });
+  it('/api/updates answers an array, and 502 with a URL-free error when nothing can be read', async () => {
+    fake = installFake(state({ sigs: {} }));
+    const r = await call(updatesApi, 'https://o.test/api/updates', { OPENDEX_CACHE: kv(), RPC_URLS: KEYED });
+    assert.equal(r.status, 502);
+    const body = await r.text();
+    assert.ok(!body.includes(SECRET));
+    assert.match(body, /no transaction history/);
   });
 });
 
