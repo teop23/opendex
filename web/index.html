@@ -493,7 +493,13 @@
   async function loadFeed() {
     const sec = $('#feed'), ol = $('#feedList');
     try {
-      const items = await OpenDex.feed($('#rpc').value.trim() || undefined, 20, true);
+      // edge first: it reads the inbox with an RPC that keeps history; a custom RPC or a page opened from disk reads it here
+      const custom = $('#rpc').value.trim();
+      let items = null;
+      if (!custom && location.protocol !== 'file:') {
+        try { const r = await fetch('/api/updates'); const j = r.ok ? await r.json() : null; if (Array.isArray(j)) items = j; } catch (e) { /* fall back below */ }
+      }
+      if (!items) items = await OpenDex.feed(custom || undefined, 20, true);
       if (!items.length) { sec.hidden = true; return; }
       ol.innerHTML = items.map((it) => `<li>
         <span><a href="/t/${esc(it.mint)}">${esc(it.symbol ? '$' + it.symbol.replace(/^\$+/, '') : it.name || short(it.mint))}</a> ${it.name && it.symbol && it.name.toLowerCase() !== it.symbol.toLowerCase() ? '<span class="mute">' + esc(it.name) + '</span>' : ''}</span>
@@ -508,7 +514,6 @@
       sec.hidden = false;
     }
   }
-  loadFeed();
 
   /* recently checked: served by the edge cache (functions/api/feed.js); absent when the page runs from a file */
   const VERDICT = { verified: ['ok', 'creator signed'], signed: ['ok', 'creator signed'], failed: ['bad', 'CLAIM FAILED'], none: ['mute', 'no signed links'] };
@@ -633,7 +638,8 @@
     document.body.classList.remove('has-card'); $('#status').textContent = ''; $('#mint').value = ''; document.title = 'opendex';
   });
   try { const saved = localStorage.getItem('opendex.rpc'); if (saved) $('#rpc').value = saved; } catch (e) {}
-  $('#rpc').addEventListener('change', () => { try { localStorage.setItem('opendex.rpc', $('#rpc').value.trim()); } catch (e) {} });
+  $('#rpc').addEventListener('change', () => { try { localStorage.setItem('opendex.rpc', $('#rpc').value.trim()); } catch (e) {} loadFeed(); });
+  loadFeed(); // after the saved RPC is restored, so a custom RPC is used for the first read too
   const h = mintFromUrl();
   const wantWrite = location.hash === '#creator';
   if (h) { document.body.classList.add('has-card'); $('#mint').value = h; run(h).then(() => { if (wantWrite) openWrite(); }); }

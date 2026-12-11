@@ -95,8 +95,7 @@ export async function getCard(env, mint, { force = false, ctx } = {}) {
   if (stale && !force && age < FRESH_MS) return { card: stale, cached: true, age };
   try {
     // Public RPCs rate-limit Cloudflare's shared egress; try each configured one until the chain read succeeds.
-    const rpcs = String(env.RPC_URLS || env.RPC_URL || '').split(',').map((x) => x.trim()).filter(Boolean);
-    if (!rpcs.length) rpcs.push(undefined);
+    const rpcs = rpcList(env);
     // Ask the next RPC while the card is incomplete (a chain read without wallet history is not enough);
     // keep the first card that read the chain, so a later RPC that is down cannot replace it.
     let card = null;
@@ -120,6 +119,34 @@ export async function getCard(env, mint, { force = false, ctx } = {}) {
     if (stale) return { card: stale, cached: true, age, error: msg };
     throw new Error(msg);
   }
+}
+
+const rpcList = (env) => {
+  const rpcs = String(env.RPC_URLS || env.RPC_URL || '').split(',').map((x) => x.trim()).filter(Boolean);
+  return rpcs.length ? rpcs : [undefined];
+};
+
+const UPDATES_FRESH_MS = 2 * 60 * 1000;
+const UPDATES_LIMIT = 20;
+/* Creator updates from the inbox, read here because free public RPCs keep no history for it.
+   Returns { items, cached, age, error? }. Throws only when no RPC could read it and nothing is cached. */
+export async function getUpdates(env, { ctx } = {}) {
+  const stale = await env.OPENDEX_CACHE.get('updates', 'json');
+  const age = stale ? Date.now() - Date.parse(stale.at) : Infinity;
+  if (stale && age < UPDATES_FRESH_MS) return { items: stale.items, cached: true, age };
+  let lastErr = null;
+  for (const rpc of rpcList(env)) {
+    try {
+      const items = JSON.parse(JSON.stringify(await OpenDex.feed(rpc, UPDATES_LIMIT, true))); // Dates become ISO strings
+      const write = env.OPENDEX_CACHE.put('updates', JSON.stringify({ at: new Date().toISOString(), items }), { expirationTtl: KEEP_S });
+      if (ctx) ctx.waitUntil(write); else await write;
+      return { items, cached: false, age: 0 };
+    } catch (e) {
+      lastErr = noUrl(e.message || e);
+    }
+  }
+  if (stale) return { items: stale.items, cached: true, age, error: lastErr };
+  throw new Error(lastErr || 'no RPC configured');
 }
 
 export const json = (data, status = 200, extra = {}) =>

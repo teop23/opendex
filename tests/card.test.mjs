@@ -1,8 +1,8 @@
 /* functions/_lib/card.js with a fake KV and a fake fetch. Offline. */
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { addr, sig, memoTx, mintAccount, installFake } from './fixtures/fake-chain.mjs';
-import { getCard, summary, verdict, readFeed, short } from '../functions/_lib/card.js';
+import { addr, sig, memoTx, mintAccount, installFake, OpenDex } from './fixtures/fake-chain.mjs';
+import { getCard, getUpdates, summary, verdict, readFeed, short } from '../functions/_lib/card.js';
 import { onRequestGet } from '../functions/api/feed.js';
 
 const SECRET = 'SECRETKEY123';
@@ -162,6 +162,55 @@ describe('functions/api/feed.js: limit', () => {
   it('a negative limit is ignored, not used to cut entries off the end', async () => assert.equal((await get('?limit=-5')).length, 10));
   it('a fractional limit is rounded down', async () => assert.equal((await get('?limit=2.7')).length, 2));
   it('a valid limit is honoured', async () => assert.equal((await get('?limit=3')).length, 3));
+});
+
+describe('functions/_lib/card.js: getUpdates (creator updates from the inbox, read with the keyed RPC)', () => {
+  const INBOX = OpenDex.INBOX;
+  const inbox = (extra = {}) => state({
+    sigs: { [INBOX]: [{ signature: sig(7), err: null, blockTime: 1700000000 }] },
+    txs: { [sig(7)]: memoTx(CREATOR, { mint: MINT, twitter: '@real' }) },
+    ...extra,
+  });
+  it('skips an RPC without history and returns the entries from the next one, with no URL or key in them', async () => {
+    fake = installFake(inbox({ noHistoryPaths: ['/nohist'] }));
+    const env = { OPENDEX_CACHE: kv(), RPC_URLS: `https://rpc.test/nohist,${KEYED}` };
+    const { items, cached } = await getUpdates(env);
+    assert.equal(cached, false);
+    assert.equal(items.length, 1);
+    assert.equal(items[0].mint, MINT);
+    assert.equal(items[0].creatorOk, true);
+    assert.equal(typeof items[0].at, 'string');
+    assert.ok(!JSON.stringify(items).includes(SECRET));
+    assert.ok(![...env.OPENDEX_CACHE.m.values()].join('').includes(SECRET));
+  });
+  it('a second call within two minutes is served from KV without asking the RPC', async () => {
+    fake = installFake(inbox());
+    const env = { OPENDEX_CACHE: kv(), RPC_URLS: KEYED };
+    await getUpdates(env);
+    const n = fake.calls.length;
+    const { cached, items } = await getUpdates(env);
+    assert.equal(cached, true);
+    assert.equal(items.length, 1);
+    assert.equal(fake.calls.length, n);
+  });
+  it('no RPC keeps history and nothing is cached: throws, with no URL in the message', async () => {
+    fake = installFake(inbox({ noHistoryPaths: ['/'] }));
+    await assert.rejects(() => getUpdates({ OPENDEX_CACHE: kv(), RPC_URLS: KEYED }), (e) => /no transaction history/.test(e.message) && !e.message.includes(SECRET));
+  });
+  it('every RPC fails but an older copy exists: the older copy is served with the error', async () => {
+    fake = installFake(inbox());
+    const env = { OPENDEX_CACHE: kv(), RPC_URLS: KEYED };
+    await getUpdates(env);
+    const old = JSON.parse(env.OPENDEX_CACHE.m.get('updates'));
+    old.at = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    env.OPENDEX_CACHE.m.set('updates', JSON.stringify(old));
+    fake.restore();
+    fake = installFake(inbox({ rpcStatus: 503 }));
+    const { items, cached, error } = await getUpdates(env);
+    assert.equal(cached, true);
+    assert.equal(items.length, 1);
+    assert.match(error, /HTTP 503/);
+  });
 });
 
 describe('functions/_lib/card.js: verdict', () => {
