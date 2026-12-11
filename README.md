@@ -79,9 +79,9 @@ node scripts/sync-core.mjs --check
 
 No install and no network: node's built-in test runner against a fake RPC and a fake `fetch` (`tests/fixtures/fake-chain.mjs`) that return hand-built jsonParsed answers. `npm test` runs `node --test "tests/*.test.mjs"`; the quoted glob is needed because `node --test tests/` fails on Node 24.
 
-Covered: memo building, link cleaning and labelling, the creator-signed rule (fee payer, mint, malformed JSON, failed transactions, newest wins), claim checks (burn, lock, vesting, dev wallets, malformed input, RPC errors give "unknown"), the inbox feed verdicts, `functions/_lib/card.js` (no RPC URL or key in a card), and that `extension/opendex-core.js` is a byte copy of `web/opendex-core.js`.
+Covered: memo building, link cleaning and labelling, the creator-signed rule (fee payer, mint, malformed JSON, failed transactions, newest wins), claim checks (burn, lock, vesting, dev wallets, malformed input, RPC errors give "unknown"), history that cannot prove "nobody signed" (empty, pruned, unreadable or capped gives NOT CHECKED), the inbox feed verdicts, `functions/_lib/card.js` (no RPC URL or key in a card), the `/api/card`, `/api/updates`, `/api/feed`, `/t/` and `/og/` handlers, the OG markup and the extension strip fed a JSON card as the edge serves it, and that `extension/opendex-core.js` is a byte copy of `web/opendex-core.js`.
 
-Tests marked `todo` describe the right behaviour for a known gap and do not fail the run. Not covered: a real mainnet memo, wallet signing, the page itself, the extension, the live APIs. After changing the core, run `node scripts/sync-core.mjs` to copy it to the extension.
+Tests marked `todo` describe the right behaviour for a known gap and do not fail the run. Not covered: wallet signing, the page's own script, the live APIs. After changing the core, run `node scripts/sync-core.mjs` to copy it to the extension.
 
 ## The memo format (v1)
 
@@ -110,8 +110,8 @@ opendex:v1:{"mint":"9BB6...pump","twitter":"https://x.com/...","telegram":"https
 ## Limits
 
 - Not a safety rating. A token with real links, burned LP and a verified creator can still go to zero.
-- Public RPC is rate-limited per visitor. The memo scan reads up to 25 (page) / 15 (extension) recent transactions of the creator wallet. Heavy use wants a free Helius key in the RPC field.
-- Untested on mainnet: wallet signing, positive memo detection and claim verification against a real memo. No `opendex:v1` memo exists yet. Memo building, the fee-payer check and the scan itself run without errors.
+- Public RPC is rate-limited per visitor, and the default one keeps only about the last day of a wallet's history, so without the opendex.info edge or your own RPC most signed links read NOT CHECKED. The memo scan lists the creator wallet's last 1000 transactions and fetches only those whose memo names this mint, up to 25 (page) / 15 (extension); more than that, or older history, reads NOT CHECKED rather than "nobody signed". Heavy use wants a free Helius key in the RPC field.
+- Untested on mainnet: wallet signing from this page and claim verification against a real memo. Positive memo detection is checked against $NAMEPAD's live memo.
 - Jupiter's `dev` field is the creator source for pump.fun tokens. If Jupiter has not indexed the token, the update authority is used, which is null for pump.fun mints, so no creator channel is shown.
 - An `lpBurn` claim proves that the transaction holds an SPL token burn of a positive amount. It does not check which mint was burned, so a burn of any token passes.
 - An `lpLock` claim proves only that the transaction exists and succeeded. It does not check that it locked anything, or what.
