@@ -462,6 +462,7 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
         if (!memo || !memo.startsWith(MEMO_PREFIX)) continue;
         let body;
         try { body = JSON.parse(memo.slice(MEMO_PREFIX.length)); } catch (e) { continue; }
+        if (!body || typeof body !== 'object') continue; // "opendex:v1:null" or a bare number is valid JSON but not a memo; one such tx must not stop the feed
         if (typeof body.mint !== 'string' || !isAddress(body.mint)) continue; // must decode to a 32-byte key, not just look like base58
         const entry = { mint: body.mint, payer, socials: pickSocials(body), note: typeof body.note === 'string' ? body.note.slice(0, 280) : null, hasClaims: !!body.claims, signature: s.signature, at: s.blockTime ? new Date(s.blockTime * 1000) : null, creatorOk: null };
         if (verify) {
