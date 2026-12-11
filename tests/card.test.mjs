@@ -225,6 +225,21 @@ describe('functions/_lib/card.js: getUpdates (creator updates from the inbox, re
     fake = installFake(inbox({ noHistoryPaths: ['/'] }));
     await assert.rejects(() => getUpdates({ OPENDEX_CACHE: kv(), RPC_URLS: KEYED }), (e) => /no transaction history/.test(e.message) && !e.message.includes(SECRET));
   });
+  it('every inbox transaction failing to load does not overwrite a good older copy with an empty list', async () => {
+    fake = installFake(inbox());
+    const env = { OPENDEX_CACHE: kv(), RPC_URLS: KEYED };
+    await getUpdates(env);
+    const old = JSON.parse(env.OPENDEX_CACHE.m.get('updates'));
+    old.at = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    env.OPENDEX_CACHE.m.set('updates', JSON.stringify(old));
+    fake.restore();
+    fake = installFake(inbox({ txErrors: { [sig(7)]: 'busy' } }));
+    const { items, cached, error } = await getUpdates(env);
+    assert.equal(cached, true);
+    assert.equal(items.length, 1);
+    assert.match(error, /could not be read/);
+    assert.equal(JSON.parse(env.OPENDEX_CACHE.m.get('updates')).items.length, 1);
+  });
   it('every RPC fails but an older copy exists: the older copy is served with the error', async () => {
     fake = installFake(inbox());
     const env = { OPENDEX_CACHE: kv(), RPC_URLS: KEYED };
