@@ -653,12 +653,29 @@ describe('creatorUpdate: a memo counts only when the creator wallet signed it', 
   it('an empty signature list is an error: the RPC keeps no history (the creator wallet always has some)', async () => {
     await assert.rejects(() => scan({ sigs: { [CREATOR]: [] } }), /no transaction history/);
   });
-  it('only the newest maxTx signatures are looked at', async () => {
+  it('only the newest maxTx memo transactions are fetched', async () => {
     const r = await scan({
       sigs: { [CREATOR]: [sigEntry(S1), sigEntry(S2)] },
-      txs: { [S1]: tx({ payer: CREATOR, ixs: [] }), [S2]: memoTx(CREATOR, { mint: MINT, twitter: '@too-old' }) },
+      txs: { [S1]: memoTx(CREATOR, { mint: addr(55) }), [S2]: memoTx(CREATOR, { mint: MINT, twitter: '@too-old' }) },
     }, { max: 1 });
     assert.equal(r, null);
+  });
+  it('30 newer transactions without a memo do not hide a signed update, and are not fetched', async () => {
+    const noise = Array.from({ length: 30 }, (_, i) => sig(200 + i));
+    const S = sig(300);
+    const txs = Object.fromEntries(noise.map((n) => [n, tx({ payer: OTHER, ixs: [] })]));
+    txs[S] = memoTx(CREATOR, { mint: MINT, twitter: '@kept' });
+    const r = await scan({ sigs: { [CREATOR]: [...noise.map((n) => sigEntry(n)), sigEntry(S)] }, txs });
+    assert.equal(r.signature, S);
+    assert.equal(fake.rpcMethods.filter((m) => m.startsWith('getTransaction')).length, 1);
+  });
+  it('a full page of history with no memo is NOT CHECKED, not "nobody signed": older history was not read', async () => {
+    const many = Array.from({ length: 1000 }, (_, i) => sigEntry(sig(400 + i), { memo: null }));
+    await assert.rejects(() => scan({ sigs: { [CREATOR]: many } }), /last 1000 creator transactions/);
+  });
+  it('asks for up to 1000 signatures in one call', async () => {
+    await scan({ sigs: { [CREATOR]: [sigEntry(S1)] }, txs: { [S1]: memoTx(CREATOR, { mint: MINT }) } });
+    assert.deepEqual(fake.limits, [1000]);
   });
   it('an RPC failure while listing signatures is thrown to the caller, not hidden as "no update"', async () => {
     useFake({ rpcStatus: 500 });

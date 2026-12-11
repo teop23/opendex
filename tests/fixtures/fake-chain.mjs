@@ -50,6 +50,7 @@ export function installFake(state = {}) {
   const calls = [];
   const unexpected = [];
   const rpcMethods = [];
+  const limits = []; // the limit asked for in each getSignaturesForAddress call
   globalThis.fetch = async (url, init = {}) => {
     const u = new URL(url);
     calls.push(String(url));
@@ -64,7 +65,17 @@ export function installFake(state = {}) {
       if (method === 'getSignaturesForAddress' && (state.noHistoryPaths || []).includes(u.pathname)) return ok([]);
       if (method === 'getSignaturesForAddress') {
         const list = (state.sigs || {})[params[0]];
-        return list ? ok(list.slice(0, (params[1] && params[1].limit) || 1000)) : ok([]);
+        limits.push(params[1] && params[1].limit);
+        // like a real RPC, report each listed transaction's memo ("[len] text", null without one) unless the test set it;
+        // a signature with no planned transaction keeps memo undefined, so the reader still has to fetch it
+        const withMemo = (e) => {
+          if ('memo' in e) return e;
+          const t = (state.txs || {})[e.signature];
+          if (!t) return e;
+          const m = (t.transaction.message.instructions || []).find((ix) => ix.program === 'spl-memo' || ix.programId === OpenDex.MEMO_PROGRAM);
+          return { ...e, memo: m && typeof m.parsed === 'string' ? `[${m.parsed.length}] ${m.parsed}` : null };
+        };
+        return list ? ok(list.slice(0, (params[1] && params[1].limit) || 1000).map(withMemo)) : ok([]);
       }
       if (method === 'getTransaction') {
         if ((state.txErrors || {})[params[0]]) return fail(state.txErrors[params[0]]);
@@ -90,5 +101,5 @@ export function installFake(state = {}) {
     unexpected.push(String(url));
     throw new Error('offline test: no network');
   };
-  return { calls, unexpected, rpcMethods, restore: () => { globalThis.fetch = real; } };
+  return { calls, unexpected, rpcMethods, limits, restore: () => { globalThis.fetch = real; } };
 }
