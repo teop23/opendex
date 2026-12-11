@@ -9,12 +9,15 @@ const KEEP_S = 7 * 24 * 3600; // keep stale copies a week as a fallback
 const FEED_MAX = 60;
 
 /* Strip anything that could carry a secret before a card is cached or served: the RPC URL holds the API key. */
+const noUrl = (s) => String(s).replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
 const scrub = (card) => {
   if (!card) return card;
   delete card.rpc;
-  for (const k of Object.keys(card.errors || {})) if (card.errors[k]) card.errors[k] = String(card.errors[k]).replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
+  for (const k of Object.keys(card.errors || {})) if (card.errors[k]) card.errors[k] = noUrl(card.errors[k]);
   return card;
 };
+const readChain = (c) => !!(c && c.chain && !c.errors.chain);
+const isComplete = (c) => readChain(c) && !c.errors.jup && !c.errors.creator;
 
 export const short = (a) => (a ? String(a).slice(0, 4) + '…' + String(a).slice(-4) : '');
 
@@ -94,13 +97,18 @@ export async function getCard(env, mint, { force = false, ctx } = {}) {
     // Public RPCs rate-limit Cloudflare's shared egress; try each configured one until the chain read succeeds.
     const rpcs = String(env.RPC_URLS || env.RPC_URL || '').split(',').map((x) => x.trim()).filter(Boolean);
     if (!rpcs.length) rpcs.push(undefined);
+    // Ask the next RPC while the card is incomplete (a chain read without wallet history is not enough);
+    // keep the first card that read the chain, so a later RPC that is down cannot replace it.
     let card = null;
     for (const rpc of rpcs) {
-      card = await OpenDex.build(mint, { rpc, maxMemoTx: 25 });
-      if (card.chain && !card.errors.chain) break;
+      const c = await OpenDex.build(mint, { rpc, maxMemoTx: 25 });
+      if (!card || (readChain(c) && !readChain(card)) || isComplete(c)) card = c;
+      if (isComplete(card)) break;
     }
     // Cache and list only complete reads: a throttled Jupiter or RPC answer would otherwise stick for 10 minutes.
-    const complete = !!card.chain && !card.errors.chain && !card.errors.jup && !card.errors.creator;
+    const complete = isComplete(card);
+    // A complete stale copy beats an incomplete fresh read: a throttled RPC must not turn CREATOR SIGNED into NOT CHECKED.
+    if (!complete && stale) return { card: stale, cached: true, age, error: 'fresh read incomplete: ' + Object.entries(scrub(card).errors).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join('; ') };
     const json = JSON.stringify(scrub(card));
     if (complete) {
       const writes = Promise.all([env.OPENDEX_CACHE.put(key, json, { expirationTtl: KEEP_S }), pushFeed(env, card)]);
@@ -108,8 +116,9 @@ export async function getCard(env, mint, { force = false, ctx } = {}) {
     }
     return { card: JSON.parse(json), cached: false, age: 0, partial: !complete };
   } catch (e) {
-    if (stale) return { card: stale, cached: true, age, error: String(e.message || e) };
-    throw e;
+    const msg = noUrl(e.message || e);
+    if (stale) return { card: stale, cached: true, age, error: msg };
+    throw new Error(msg);
   }
 }
 

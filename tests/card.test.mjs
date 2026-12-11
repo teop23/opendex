@@ -3,6 +3,7 @@ import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { addr, sig, memoTx, mintAccount, installFake } from './fixtures/fake-chain.mjs';
 import { getCard, summary, verdict, readFeed, short } from '../functions/_lib/card.js';
+import { onRequestGet } from '../functions/api/feed.js';
 
 const SECRET = 'SECRETKEY123';
 const KEYED = `https://rpc.test/?api-key=${SECRET}`;
@@ -85,6 +86,82 @@ describe('functions/_lib/card.js: getCard and summary', () => {
     assert.equal(short('ABCDEFGHIJKL'), 'ABCD…IJKL');
     assert.equal(short(null), '');
   });
+});
+
+describe('functions/_lib/card.js: several RPCs', () => {
+  const withRpcs = async (urls, extra) => {
+    fake = installFake(state(extra));
+    const env = { OPENDEX_CACHE: kv(), RPC_URLS: urls.join(',') };
+    return { env, ...(await getCard(env, MINT)) };
+  };
+  it('an RPC that reads the chain but keeps no wallet history is not the last word: the next one is asked', async () => {
+    const { card, partial } = await withRpcs(['https://rpc.test/nohist', 'https://rpc.test/full'], { noHistoryPaths: ['/nohist'] });
+    assert.equal(partial, false);
+    assert.equal(card.creator.signer, CREATOR);
+  });
+  it('no RPC keeps history: the card still has the chain read and says why signed links were not checked', async () => {
+    const { card, partial } = await withRpcs(['https://rpc.test/a', 'https://rpc.test/b'], { noHistoryPaths: ['/a', '/b'] });
+    assert.equal(partial, true);
+    assert.ok(card.chain);
+    assert.match(card.errors.creator, /no transaction history/);
+  });
+  it('a later RPC that fails outright does not replace an earlier card that read the chain', async () => {
+    const { card } = await withRpcs(['https://rpc.test/nohist', 'https://rpc.test/down'], { noHistoryPaths: ['/nohist'], failPaths: ['/down'] });
+    assert.ok(card.chain);
+    assert.ok(!card.errors.chain);
+  });
+});
+
+describe('functions/_lib/card.js: stale copies', () => {
+  const seeded = async (extra, opts = {}) => {
+    fake = installFake(state());
+    const env = { OPENDEX_CACHE: kv(), RPC_URLS: KEYED };
+    const { card } = await getCard(env, MINT);
+    const old = { ...card, builtAt: new Date(Date.now() - 20 * 60 * 1000).toISOString() };
+    env.OPENDEX_CACHE.m.set('card:' + MINT, JSON.stringify(old));
+    fake.restore();
+    fake = installFake(state(extra));
+    return { env, ...(await getCard(env, MINT, opts)) };
+  };
+  it('an incomplete fresh build does not replace a complete stale copy', async () => {
+    const { card, cached, error } = await seeded({ rpcStatus: 500 });
+    assert.equal(cached, true);
+    assert.equal(card.creator.signer, CREATOR);
+    assert.ok(error);
+    assert.ok(!String(error).includes(SECRET));
+  });
+  it('the same holds when the caller forces a fresh read', async () => {
+    const { card, cached } = await seeded({ sigs: {} }, { force: true });
+    assert.equal(cached, true);
+    assert.equal(card.creator.signer, CREATOR);
+  });
+  it('a complete fresh build still replaces the stale copy', async () => {
+    const { cached, card } = await seeded({});
+    assert.equal(cached, false);
+    assert.ok(Date.now() - Date.parse(card.builtAt) < 60 * 1000);
+  });
+});
+
+describe('functions/_lib/card.js: errors that escape getCard', () => {
+  it('a thrown error is stripped of any URL before it reaches the caller', async () => {
+    fake = installFake(state());
+    const store = kv();
+    store.put = async () => { throw new Error(`KV write failed for ${KEYED}`); };
+    await assert.rejects(() => getCard({ OPENDEX_CACHE: store, RPC_URLS: KEYED }, MINT), (e) => !String(e.message).includes(SECRET) && /KV write failed/.test(e.message));
+  });
+});
+
+describe('functions/api/feed.js: limit', () => {
+  const list = Array.from({ length: 10 }, (_, i) => ({ mint: addr(i + 20) }));
+  const get = async (q) => {
+    const store = kv();
+    store.m.set('feed', JSON.stringify(list));
+    const r = await onRequestGet({ env: { OPENDEX_CACHE: store }, request: new Request('https://opendex.test/api/feed' + q) });
+    return r.json();
+  };
+  it('a negative limit is ignored, not used to cut entries off the end', async () => assert.equal((await get('?limit=-5')).length, 10));
+  it('a fractional limit is rounded down', async () => assert.equal((await get('?limit=2.7')).length, 2));
+  it('a valid limit is honoured', async () => assert.equal((await get('?limit=3')).length, 3));
 });
 
 describe('functions/_lib/card.js: verdict', () => {

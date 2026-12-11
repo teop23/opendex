@@ -43,6 +43,7 @@ const res = (body, status = 200) => ({ ok: status >= 200 && status < 300, status
 
 /* state: { sigs:{addr:[{signature,err,memo,blockTime}]}, txs:{sig:tx|null}, accounts:{addr:value|null},
             txErrors:{sig:message}, accountErrors:{addr:message}, rpcStatus:number, das:fn,
+            failPaths:[path] (rpc.test paths that answer 503), noHistoryPaths:[path] (paths with empty signature lists),
             jupiter:fn(mint)->array|number, rugcheck:fn|obj, dexOrders:obj, dexPairs:array } */
 export function installFake(state = {}) {
   const real = globalThis.fetch;
@@ -54,10 +55,13 @@ export function installFake(state = {}) {
     calls.push(String(url));
     if (u.host === 'rpc.test') {
       if (state.rpcStatus) return res({}, state.rpcStatus);
+      if ((state.failPaths || []).includes(u.pathname)) return res({}, 503);
       const { method, params } = JSON.parse(init.body);
       rpcMethods.push(method + ':' + (Array.isArray(params) ? params[0] : JSON.stringify(params)));
       const ok = (result) => res({ jsonrpc: '2.0', id: 1, result });
       const fail = (message) => res({ jsonrpc: '2.0', id: 1, error: { code: -32000, message } });
+      // an RPC at one of these paths keeps no transaction history (like publicnode)
+      if (method === 'getSignaturesForAddress' && (state.noHistoryPaths || []).includes(u.pathname)) return ok([]);
       if (method === 'getSignaturesForAddress') {
         const list = (state.sigs || {})[params[0]];
         return list ? ok(list.slice(0, (params[1] && params[1].limit) || 1000)) : ok([]);
