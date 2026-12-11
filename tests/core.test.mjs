@@ -806,6 +806,17 @@ describe('feed: which inbox transactions become entries', () => {
     useFake({ rpcStatus: 503 });
     await assert.rejects(() => feed(RPC, 10, false), /HTTP 503/);
   });
+  it('a memo whose JSON is null, a number or a string is skipped, not a crash that takes the whole feed down', async () => {
+    useFake(inboxState([
+      { tx: memoTx(OTHER, 'opendex:v1:null') },
+      { tx: memoTx(OTHER, 'opendex:v1:5') },
+      { tx: memoTx(OTHER, 'opendex:v1:"x"') },
+      { tx: memoTx(CREATOR, { mint: MINT }) },
+    ]));
+    const out = await feed(RPC, 10, false);
+    assert.equal(out.length, 1);
+    assert.equal(out[0].mint, MINT);
+  });
   it('an empty inbox list is an error: the RPC keeps no history (the inbox already holds published updates)', async () => {
     useFake(inboxState([]));
     await assert.rejects(() => feed(RPC, 10, false), /no transaction history for the inbox/);
