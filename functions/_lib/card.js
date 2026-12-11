@@ -17,7 +17,9 @@ const scrub = (card) => {
   return card;
 };
 const readChain = (c) => !!(c && c.chain && !c.errors.chain);
-const isComplete = (c) => readChain(c) && !c.errors.jup && !c.errors.creator;
+// a claim whose lookup failed (ok null) could hide a CLAIM FAILED, so such a card is not complete either
+const claimOpen = (c) => Object.values((c.creator && c.creator.claims) || {}).flat().some((x) => x && x.ok === null);
+const isComplete = (c) => readChain(c) && !c.errors.jup && !c.errors.creator && !claimOpen(c);
 
 export const short = (a) => (a ? String(a).slice(0, 4) + '…' + String(a).slice(-4) : '');
 
@@ -30,8 +32,10 @@ export function verdict(card) {
   const flat = Object.entries(cr.claims || {}).flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => ({ ...x, self: k === 'devWallets' })));
   const checked = flat.filter((x) => x.ok === false || (x.ok === true && !x.self));
   const failed = checked.filter((x) => x.ok === false).length;
+  const open = flat.filter((x) => x.ok === null).length; // lookup failed: neither verified nor failed
   if (failed) return { key: 'failed', text: 'CLAIM FAILED', detail: `${failed} of ${checked.length} on-chain claims do not check out` };
-  if (checked.length) return { key: 'verified', text: 'CREATOR SIGNED', detail: `${checked.length}/${checked.length} claims verified on-chain` };
+  if (checked.length) return { key: 'verified', text: 'CREATOR SIGNED', detail: `${checked.length}/${checked.length} claims verified on-chain${open ? `, ${open} could not be checked` : ''}` };
+  if (open) return { key: 'signed', text: 'CREATOR SIGNED', detail: `${open} on-chain claim${open > 1 ? 's' : ''} could not be checked` };
   return { key: 'signed', text: 'CREATOR SIGNED', detail: 'links only, no on-chain claims' };
 }
 

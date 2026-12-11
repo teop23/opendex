@@ -78,6 +78,15 @@ describe('functions/_lib/card.js: getCard and summary', () => {
     const all = JSON.stringify(card);
     assert.ok(!all.includes(SECRET));
   });
+  it('a claim whose lookup failed makes the card partial and keeps it out of the cache', async () => {
+    const S = sig(40);
+    const { env, partial } = await build({
+      txs: { [sig(1)]: memoTx(CREATOR, { mint: MINT, twitter: '@real', claims: { lpBurn: S } }) },
+      txErrors: { [S]: 'node is behind' },
+    });
+    assert.equal(partial, true);
+    assert.equal(env.OPENDEX_CACHE.m.has('card:' + MINT), false);
+  });
   it('a card with a failed chain read is returned but marked partial and not cached', async () => {
     const { env, partial } = await build({ rpcStatus: 500 });
     assert.equal(partial, true);
@@ -233,6 +242,10 @@ describe('functions/_lib/card.js: verdict', () => {
   });
   it('a claim that could not be checked (ok null) is neither verified nor failed', () => {
     assert.equal(verdict({ creator: { claims: { lpBurn: claim(null) } } }).key, 'signed');
+  });
+  it('an unchecked claim is named in the detail, never "links only, no on-chain claims"', () => {
+    assert.equal(verdict({ creator: { claims: { lpBurn: claim(null) } } }).detail, '1 on-chain claim could not be checked');
+    assert.equal(verdict({ creator: { claims: { lpBurn: claim(true), lpLock: claim(null) } } }).detail, '1/1 claims verified on-chain, 1 could not be checked');
   });
   it('all checked claims passing gives verified', () => {
     assert.equal(verdict({ creator: { claims: { lpBurn: claim(true), lpLock: claim(true) } } }).key, 'verified');
