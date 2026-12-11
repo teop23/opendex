@@ -27,6 +27,7 @@ export const short = (a) => (a ? String(a).slice(0, 4) + '…' + String(a).slice
 export function verdict(card) {
   const cr = card.creator;
   if (!cr && card.errors && card.errors.creator) return { key: 'unchecked', text: 'NOT CHECKED', detail: 'the creator wallet history could not be read, so signed links were not checked' };
+  if (!cr && !card.creatorWallet) return { key: 'unknown', text: 'NO SIGNED LINKS', detail: 'no creator wallet is known, so no link can be verified' };
   if (!cr) return { key: 'none', text: 'NO SIGNED LINKS', detail: 'creator has not published an opendex memo' };
   // dev wallets are self-declared (ok:true only means the string is an address), so they never count as verified
   const flat = Object.entries(cr.claims || {}).flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => ({ ...x, self: k === 'devWallets' })));
