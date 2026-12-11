@@ -358,15 +358,20 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
   }
 
   /* Creator-signed link update: newest memo sent by the creator wallet (fee payer) that starts with opendex:v1: */
+  /* maxTx caps the memo transactions fetched; the signature list itself covers the last HISTORY transactions in one call,
+     so ordinary trading or dust spam to the dev wallet cannot push a signed memo out of view. */
+  const HISTORY = 1000;
   async function creatorUpdate(dev, rpcUrl, maxTx = 25, mint = null) {
     if (!dev) return null;
-    const sigs = await rpc(rpcUrl, 'getSignaturesForAddress', [dev, { limit: maxTx }]);
+    const sigs = await rpc(rpcUrl, 'getSignaturesForAddress', [dev, { limit: HISTORY }]);
     // the creator wallet signed the token creation, so it always has history; an empty answer means this RPC keeps none (publicnode does this), not that nobody signed
     if (!Array.isArray(sigs) || !sigs.length) throw new Error('this RPC returned no transaction history for the creator wallet, so signed links could not be checked; set an RPC that keeps history');
     let unread = 0, asked = 0;
     for (const s of sigs) {
       if (s.err) continue;
-      if (s.memo && !s.memo.includes(MEMO_PREFIX)) continue; // cheap pre-filter when RPC returns memo
+      // the RPC reports each transaction's memo text, null when it has none; undefined means this RPC does not say, so fetch it
+      if (s.memo === null || (typeof s.memo === 'string' && !s.memo.includes(MEMO_PREFIX))) continue;
+      if (asked >= maxTx) break;
       let tx;
       asked++;
       try {
@@ -406,6 +411,8 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
     }
     // a memo may sit in a transaction that could not be read: "nobody signed" would be a guess
     if (unread) throw new Error(`${unread} of ${asked} creator transactions could not be read, so signed links could not be checked`);
+    // a full page means older history exists that was not looked at
+    if (sigs.length >= HISTORY) throw new Error(`no opendex memo in the last ${HISTORY} creator transactions; older history was not checked`);
     return null;
   }
 
