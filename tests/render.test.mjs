@@ -54,6 +54,20 @@ describe('OG image markup from a JSON card', () => {
     assert.match(h, /could not be read; signed links not checked/);
     assert.doesNotMatch(h, /no opendex memo from the creator wallet/);
   });
+  it('a failed Dexscreener read says "not checked", never "no receipt"', async () => {
+    const c = await wireCard({ dexStatus: 503 });
+    const h = ogMarkup(summary(c), null, MINT);
+    assert.match(h, /Dexscreener receipt: not checked/);
+    assert.doesNotMatch(h, /no Dexscreener receipt/);
+  });
+  it('no known creator wallet says so, not "no opendex memo"', async () => {
+    const c = await wireCard({ jupiter: () => [], sigs: {} });
+    const s = summary({ ...c, creatorWallet: null, creator: null, errors: { ...c.errors, creator: null } });
+    assert.equal(s.verdict, 'unknown');
+    const h = ogMarkup(s, null, MINT);
+    assert.match(h, /no creator wallet is known/);
+    assert.doesNotMatch(h, /no opendex memo from the creator wallet/);
+  });
   it('escapes token-controlled text', async () => {
     const c = await wireCard({ jupiter: (m) => [{ id: m, name: '<img src=x onerror=alert(1)>', symbol: '"><b>', dev: CREATOR, audit: { mintAuthorityDisabled: true, freezeAuthorityDisabled: true } }] });
     const h = ogMarkup(summary(c), null, MINT);
@@ -79,6 +93,13 @@ describe('extension strip items from a JSON card', () => {
     const c = await wireCard({ sigs: {} });
     assert.match(text(stripItems(c)), /signed links not checked/);
     assert.doesNotMatch(text(stripItems(c)), /creator-signed update/);
+  });
+  it('mint and freeze with no source saying either way read unknown, never "authority live"', async () => {
+    const c = await wireCard({ jupiter: (m) => [{ id: m, name: 'T', symbol: 'T', dev: CREATOR, audit: {} }] });
+    c.chain = { ...c.chain, mintAuthority: undefined, freezeAuthority: undefined };
+    const t = text(stripItems(JSON.parse(JSON.stringify(c))));
+    assert.match(t, /mint \/ freeze: unknown/);
+    assert.doesNotMatch(t, /authority live/);
   });
   it('a memo from another wallet is not shown as signed', async () => {
     const c = await wireCard({ txs: { [sig(1)]: memoTx(OTHER, { mint: MINT, twitter: '@fake' }) } });
