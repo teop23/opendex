@@ -54,7 +54,7 @@ export async function onRequestGet({ params, env, request, waitUntil }) {
     `<meta name="twitter:description" content="${esc(desc)}">`,
     `<meta name="twitter:image" content="${notToken ? origin + '/og.png' : origin + '/og/' + mint + '.png'}">`,
   ].join('\n');
-  html = html.replace(/<!--og-->[\s\S]*?<!--\/og-->/, tags);
+  html = html.replace(/<!--og-->[\s\S]*?<!--\/og-->/, () => tags); // a function: token names may hold $' or $`, which a replacement string would expand
 
   return new Response(html, {
     status: notToken ? 404 : 200,

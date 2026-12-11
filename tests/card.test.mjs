@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { addr, sig, memoTx, mintAccount, installFake, OpenDex } from './fixtures/fake-chain.mjs';
 import { getCard, getUpdates, summary, verdict, readFeed, short } from '../functions/_lib/card.js';
 import { onRequestGet } from '../functions/api/feed.js';
+import { onRequestGet as tPage } from '../functions/t/[mint].js';
 
 const SECRET = 'SECRETKEY123';
 const KEYED = `https://rpc.test/?api-key=${SECRET}`;
@@ -225,6 +226,20 @@ describe('functions/_lib/card.js: getUpdates (creator updates from the inbox, re
     assert.equal(cached, true);
     assert.equal(items.length, 1);
     assert.match(error, /HTTP 503/);
+  });
+});
+
+describe('functions/t/[mint].js: meta tags', () => {
+  it('a token name with $\' or $` replacement patterns is written as text, not expanded into the page', async () => {
+    const shell = '<head><!--og--><title>opendex</title><!--/og--></head><body>SHELL-BODY</body>';
+    const store = kv();
+    const card = { mint: MINT, chain: { symbol: "$'x", name: 'moon $`', socials: {} }, jup: null, rug: null, dex: null, errors: {}, creator: null, creatorWallet: null, socials: {}, builtAt: new Date().toISOString() };
+    store.m.set('card:' + MINT, JSON.stringify(card));
+    const env = { OPENDEX_CACHE: store, ASSETS: { fetch: async () => new Response(shell) } };
+    const r = await tPage({ params: { mint: MINT }, env, request: new Request('https://opendex.test/t/' + MINT), waitUntil: () => {} });
+    const html = await r.text();
+    assert.equal(html.split('SHELL-BODY').length - 1, 1);
+    assert.ok(html.includes('$&#39;x')); // the symbol, HTML-escaped, is in the title
   });
 });
 
