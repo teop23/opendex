@@ -27,7 +27,7 @@ Autowork: off
 - The extension is not on any store; users install it unpacked from extension/ (README). 0.2.0 (2026-12-10) on main; 0.2.1 on fix/api-review loads extension/strip.js, so an unpacked install needs a reload after merge.
 - Live site: opendex.info (Cloudflare Pages project `opendex`, git-connected to main). main = acd821d, live and probed 2026-12-10: /api/card, /api/feed, /og, /t all 200; NAMEPAD CREATOR SIGNED, Fartcoin NO SIGNED LINKS.
 - publicnode (DEFAULT_RPC) keeps only recent wallet history (2026-12-11, 10 deployers vs mainnet-beta): Fartcoin deployer 12 vs 1000+, one 1 of 10 memos, NAMEPAD 0 vs 19. getFirstAvailableBlock: publicnode ~600k slots back, mainnet-beta 0. mainnet-beta 403s browser origins. Wallet history needs the edge (keyed RPC) or a user RPC.
-- Tests: `npm test` (Node 24 needs the quoted glob). 161 tests, 161 pass on main; 221 of 221 on fix/api-review.
+- Tests: `npm test` (Node 24 needs the quoted glob). 161 tests, 161 pass on main; 225 of 225 on fix/api-review.
 - Dexscreener orders/v1 answers 200 {"orders":[],"boosts":[]} for a token with no orders (probed 2026-12-11), so a failed call is an outage.
 - PowerShell 5.1 Get-Content/Set-Content without -Encoding mangles UTF-8: edit files with the Edit tool.
 - Local check without wrangler: launch config `static` (python http.server 8795 on web/). /api/* 404 there; the page falls back to reading the chain itself.
