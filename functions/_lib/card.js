@@ -139,18 +139,29 @@ export async function getUpdates(env, { ctx } = {}) {
   const stale = await env.OPENDEX_CACHE.get('updates', 'json');
   const age = stale ? Date.now() - Date.parse(stale.at) : Infinity;
   if (stale && age < UPDATES_FRESH_MS) return { items: stale.items, cached: true, age };
-  let lastErr = null;
+  let lastErr = null, partial = null;
+  const save = async (items) => {
+    const write = env.OPENDEX_CACHE.put('updates', JSON.stringify({ at: new Date().toISOString(), items }), { expirationTtl: KEEP_S });
+    if (ctx) ctx.waitUntil(write); else await write;
+  };
   for (const rpc of rpcList(env)) {
     try {
-      const items = JSON.parse(JSON.stringify(await OpenDex.feed(rpc, UPDATES_LIMIT, true))); // Dates become ISO strings
-      const write = env.OPENDEX_CACHE.put('updates', JSON.stringify({ at: new Date().toISOString(), items }), { expirationTtl: KEEP_S });
-      if (ctx) ctx.waitUntil(write); else await write;
+      const got = await OpenDex.feed(rpc, UPDATES_LIMIT, true);
+      const items = JSON.parse(JSON.stringify(got)); // Dates become ISO strings
+      if (got.partial) { // some inbox transactions unread: try the next RPC, keep this as a fallback
+        lastErr = noUrl(got.partial);
+        if (!partial || items.length > partial.length) partial = items;
+        continue;
+      }
+      await save(items);
       return { items, cached: false, age: 0 };
     } catch (e) {
       lastErr = noUrl(e.message || e);
     }
   }
-  if (stale) return { items: stale.items, cached: true, age, error: lastErr };
+  // a fuller older copy beats a partial fresh read; with none, the partial read is served and cached
+  if (stale && (!partial || stale.items.length >= partial.length)) return { items: stale.items, cached: true, age, error: lastErr };
+  if (partial) { await save(partial); return { items: partial, cached: false, age: 0, error: lastErr }; }
   throw new Error(lastErr || 'no RPC configured');
 }
 

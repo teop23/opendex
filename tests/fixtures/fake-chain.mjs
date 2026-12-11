@@ -42,7 +42,7 @@ export const mintAccount = (owner = TOKEN_LEGACY, info = {}) => ({
 const res = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
 
 /* state: { sigs:{addr:[{signature,err,memo,blockTime}]}, txs:{sig:tx|null}, accounts:{addr:value|null},
-            txErrors:{sig:message}, accountErrors:{addr:message}, rpcStatus:number, das:fn,
+            txErrors:{sig:message}, sigErrors:{addr:message} (getSignaturesForAddress errors), accountErrors:{addr:message}, rpcStatus:number, das:fn,
             failPaths:[path] (rpc.test paths that answer 503), noHistoryPaths:[path] (paths with empty signature lists),
             firstBlock:number (getFirstAvailableBlock, default 0 = archive), firstBlockError:message, slot:number (getSlot),
             jupiter:fn(mint)->array|number, rugcheck:fn|obj, dexOrders:obj, dexPairs:array, dexStatus:number (every Dexscreener call answers it) } */
@@ -64,6 +64,7 @@ export function installFake(state = {}) {
       const fail = (message) => res({ jsonrpc: '2.0', id: 1, error: { code: -32000, message } });
       // an RPC at one of these paths keeps no transaction history (like publicnode)
       if (method === 'getSignaturesForAddress' && (state.noHistoryPaths || []).includes(u.pathname)) return ok([]);
+      if (method === 'getSignaturesForAddress' && (state.sigErrors || {})[params[0]]) return fail(state.sigErrors[params[0]]);
       if (method === 'getSignaturesForAddress') {
         const list = (state.sigs || {})[params[0]];
         limits.push(params[1] && params[1].limit);
