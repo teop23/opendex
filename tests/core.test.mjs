@@ -773,8 +773,17 @@ describe('creatorUpdate: a memo counts only when the creator wallet signed it', 
   it('only the newest maxTx memo transactions are fetched; reaching the cap without a match is NOT CHECKED, not "nobody signed"', async () => {
     await assert.rejects(() => scan({
       sigs: { [CREATOR]: [sigEntry(S1), sigEntry(S2)] },
-      txs: { [S1]: memoTx(CREATOR, { mint: addr(55) }), [S2]: memoTx(CREATOR, { mint: MINT, twitter: '@too-old' }) },
+      txs: { [S1]: memoTx(OTHER, { mint: MINT, twitter: '@fake' }), [S2]: memoTx(CREATOR, { mint: MINT, twitter: '@too-old' }) },
     }, { max: 1 }), /memo transactions were checked/);
+    assert.equal(fake.rpcMethods.filter((m) => m.startsWith('getTransaction')).length, 1);
+  });
+  it('30 newer creator memos for other mints do not hide this mint\'s update, and are not fetched (the listed memo text names the mint)', async () => {
+    const others = Array.from({ length: 30 }, (_, i) => sig(600 + i));
+    const S = sig(700);
+    const txs = Object.fromEntries(others.map((n, i) => [n, memoTx(CREATOR, { mint: addr(100 + i), twitter: '@other' })]));
+    txs[S] = memoTx(CREATOR, { mint: MINT, twitter: '@mine' });
+    const r = await scan({ sigs: { [CREATOR]: [...others.map((n) => sigEntry(n)), sigEntry(S)] }, txs });
+    assert.equal(r.signature, S);
     assert.equal(fake.rpcMethods.filter((m) => m.startsWith('getTransaction')).length, 1);
   });
   it('spam memos paid by another wallet that fill the cap make the card NOT CHECKED, not "nobody signed" (review finding 3)', async () => {

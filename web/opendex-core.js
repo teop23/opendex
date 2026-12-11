@@ -392,6 +392,8 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
       if (s.err) continue;
       // the RPC reports each transaction's memo text, null when it has none; undefined means this RPC does not say, so fetch it
       if (s.memo === null || (typeof s.memo === 'string' && !s.memo.includes(MEMO_PREFIX))) continue;
+      // a memo for this mint names it (base58 needs no JSON escaping), so memos for other mints are skipped unfetched and cannot use up the cap
+      if (mint && typeof s.memo === 'string' && !s.memo.includes(mint)) continue;
       if (asked >= maxTx) { capped = true; break; }
       let tx;
       asked++;
