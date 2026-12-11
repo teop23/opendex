@@ -920,6 +920,12 @@ describe('feed: which inbox transactions become entries', () => {
     assert.equal(out.length, 1);
     assert.equal(out[0].mint, MINT);
   });
+  it('every inbox transaction failing to load is an error, not an empty feed', async () => {
+    const st = inboxState([{ tx: memoTx(CREATOR, { mint: MINT }) }, { tx: memoTx(CREATOR, { mint: MINT }) }]);
+    st.txErrors = Object.fromEntries(st.sigs[INBOX].map((s) => [s.signature, 'busy']));
+    useFake(st);
+    await assert.rejects(() => feed(RPC, 10, false), /2 of 2 inbox transactions could not be read/);
+  });
   it('an empty inbox list is an error: the RPC keeps no history (the inbox already holds published updates)', async () => {
     useFake(inboxState([]));
     await assert.rejects(() => feed(RPC, 10, false), /no transaction history for the inbox/);

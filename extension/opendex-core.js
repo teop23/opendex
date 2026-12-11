@@ -479,15 +479,18 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
     // the inbox already holds published updates, so an empty answer means this RPC keeps no history (publicnode does this), not an empty feed
     if (!Array.isArray(sigs) || !sigs.length) throw new Error('this RPC returned no transaction history for the inbox, so the feed could not be read; set an RPC that keeps history');
     const out = [];
+    let unread = 0, asked = 0;
     for (const s of sigs) {
       if (s.err) continue;
       let tx;
+      asked++;
       try {
         tx = await rpc(rpcUrl, 'getTransaction', [s.signature, { encoding: 'jsonParsed', maxSupportedTransactionVersion: 1 }]);
       } catch (e) {
+        unread++;
         continue;
       }
-      if (!tx) continue;
+      if (!tx) { unread++; continue; }
       const k0 = tx.transaction.message.accountKeys[0];
       const payer = k0 && (k0.pubkey || k0);
       for (const ix of tx.transaction.message.instructions || []) {
@@ -513,6 +516,8 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
         out.push(entry);
       }
     }
+    // nothing could be read: an error, so callers keep an older copy instead of caching an empty feed; a few unreadable ones are skipped
+    if (asked && unread === asked) throw new Error(`${unread} of ${asked} inbox transactions could not be read`);
     return out;
   }
 
