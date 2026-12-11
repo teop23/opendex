@@ -331,6 +331,17 @@ describe('functions/t/[mint].js: meta tags', () => {
     assert.equal(html.split('SHELL-BODY').length - 1, 1);
     assert.ok(html.includes('$&#39;x')); // the symbol, HTML-escaped, is in the title
   });
+  it('a card whose Dexscreener read failed (dex null) never says "no Dexscreener receipt"', async () => {
+    const shell = '<head><!--og--><title>opendex</title><!--/og--></head><body></body>';
+    const store = kv();
+    const card = { mint: MINT, chain: { symbol: 'TST', name: 'Test', socials: {} }, jup: null, rug: null, dex: null, errors: { dex: 'HTTP 503' }, creator: null, creatorWallet: null, socials: {}, builtAt: new Date().toISOString() };
+    store.m.set('card:' + MINT, JSON.stringify(card));
+    const env = { OPENDEX_CACHE: store, ASSETS: { fetch: async () => new Response(shell) } };
+    const r = await tPage({ params: { mint: MINT }, env, request: new Request('https://opendex.test/t/' + MINT), waitUntil: () => {} });
+    const html = await r.text();
+    assert.match(html, /Not a safety score/); // the description was written
+    assert.doesNotMatch(html, /no Dexscreener receipt/);
+  });
 });
 
 describe('functions/_lib/card.js: verdict', () => {
