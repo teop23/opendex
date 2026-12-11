@@ -79,6 +79,18 @@ describe('functions/_lib/card.js: getCard and summary', () => {
     const all = JSON.stringify(card);
     assert.ok(!all.includes(SECRET));
   });
+  it('a Dexscreener outage is an error, not "no receipt": dex is null, the summary says unknown, the card is not cached', async () => {
+    const { env, card, partial } = await build({ dexStatus: 503 });
+    assert.equal(card.dex, null);
+    assert.match(card.errors.dex, /HTTP 503/);
+    assert.equal(summary(card).paid, null);
+    assert.equal(partial, true);
+    assert.equal(env.OPENDEX_CACHE.m.has('card:' + MINT), false);
+  });
+  it('a Dexscreener answer with no orders is a real "no receipt"', async () => {
+    const { card } = await build();
+    assert.equal(summary(card).paid, false);
+  });
   it('a claim whose lookup failed makes the card partial and keeps it out of the cache', async () => {
     const S = sig(40);
     const { env, partial } = await build({

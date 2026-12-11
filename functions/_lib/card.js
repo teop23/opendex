@@ -19,7 +19,7 @@ const scrub = (card) => {
 const readChain = (c) => !!(c && c.chain && !c.errors.chain);
 // a claim whose lookup failed (ok null) could hide a CLAIM FAILED, so such a card is not complete either
 const claimOpen = (c) => Object.values((c.creator && c.creator.claims) || {}).flat().some((x) => x && x.ok === null);
-const isComplete = (c) => readChain(c) && !c.errors.jup && !c.errors.creator && !claimOpen(c);
+const isComplete = (c) => readChain(c) && !c.errors.jup && !c.errors.dex && !c.errors.creator && !claimOpen(c);
 
 export const short = (a) => (a ? String(a).slice(0, 4) + '…' + String(a).slice(-4) : '');
 
@@ -71,7 +71,7 @@ export function summary(card) {
     links: Object.keys(card.socials || {}),
     launchLinks: labels(ch.socials),
     signedLinks: labels(card.creator && card.creator.socials),
-    paid: !!d.paid,
+    paid: card.dex ? !!d.paid : null, // null: Dexscreener could not be read
     paidAt: d.paidAt || null,
     at: card.builtAt,
   };
