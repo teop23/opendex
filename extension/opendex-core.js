@@ -387,12 +387,12 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
     const sigs = await rpc(rpcUrl, 'getSignaturesForAddress', [dev, { limit: HISTORY }]);
     // the creator wallet signed the token creation, so it always has history; an empty answer means this RPC keeps none (publicnode does this), not that nobody signed
     if (!Array.isArray(sigs) || !sigs.length) throw new Error('this RPC returned no transaction history for the creator wallet, so signed links could not be checked; set an RPC that keeps history');
-    let unread = 0, asked = 0;
+    let unread = 0, asked = 0, capped = false;
     for (const s of sigs) {
       if (s.err) continue;
       // the RPC reports each transaction's memo text, null when it has none; undefined means this RPC does not say, so fetch it
       if (s.memo === null || (typeof s.memo === 'string' && !s.memo.includes(MEMO_PREFIX))) continue;
-      if (asked >= maxTx) break;
+      if (asked >= maxTx) { capped = true; break; }
       let tx;
       asked++;
       try {
@@ -413,25 +413,31 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
         if (ix.program !== 'spl-memo' && ix.programId !== MEMO_PROGRAM) continue;
         const memo = typeof ix.parsed === 'string' ? ix.parsed : null;
         if (!memo || !memo.startsWith(MEMO_PREFIX)) continue;
+        let body;
         try {
-          const body = JSON.parse(memo.slice(MEMO_PREFIX.length));
-          if (mint && body.mint !== mint) continue; // memo must name this mint (README: the memo carries `mint`); one about another token, or none, is not applied
-          return {
-            mint: body.mint || mint || null,
-            signer: payer, // fee payer; equals the creator wallet by construction (see the check above)
-            socials: pickSocials(body),
-            note: typeof body.note === 'string' ? body.note.slice(0, 280) : null,
-            claims: await verifyClaims(body.claims, dev, rpcUrl),
-            signature: s.signature,
-            at: s.blockTime ? new Date(s.blockTime * 1000) : null,
-          };
+          body = JSON.parse(memo.slice(MEMO_PREFIX.length));
         } catch (e) {
-          /* malformed memo, keep scanning */
+          continue; // malformed memo, keep scanning
         }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) continue;
+        if (mint && body.mint !== mint) continue; // memo must name this mint (README: the memo carries `mint`); one about another token, or none, is not applied
+        // a newer transaction that could not be read may hold a newer update: returning this one as current would be a guess
+        if (unread) throw new Error(`${unread} newer creator transactions could not be read, so the latest signed links could not be checked`);
+        return {
+          mint: body.mint || mint || null,
+          signer: payer, // fee payer; equals the creator wallet by construction (see the check above)
+          socials: pickSocials(body),
+          note: typeof body.note === 'string' ? body.note.slice(0, 280) : null,
+          claims: await verifyClaims(body.claims, dev, rpcUrl),
+          signature: s.signature,
+          at: s.blockTime ? new Date(s.blockTime * 1000) : null,
+        };
       }
     }
     // a memo may sit in a transaction that could not be read: "nobody signed" would be a guess
     if (unread) throw new Error(`${unread} of ${asked} creator transactions could not be read, so signed links could not be checked`);
+    // the cap was hit: older memo transactions (spam paid by others, or the creator's memos for other mints) may hide this mint's update
+    if (capped) throw new Error(`the newest ${maxTx} creator memo transactions were checked without a signed update for this token; older ones were not`);
     // a full page means older history exists that was not looked at
     if (sigs.length >= HISTORY) throw new Error(`no opendex memo in the last ${HISTORY} creator transactions; older history was not checked`);
     // a short list proves "nobody signed" only on an RPC that keeps old history; a pruning one (publicnode) drops older memos
