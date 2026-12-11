@@ -503,7 +503,9 @@
       sec.hidden = false;
       if (location.hash === '#feed') sec.scrollIntoView({ block: 'start' });
     } catch (e) {
-      sec.hidden = true;
+      // history unreadable is not the same as "no updates": say so instead of hiding the section
+      ol.innerHTML = `<li class="mute">Not checked: ${esc(cleanErr(String(e.message || e)))}.</li>`;
+      sec.hidden = false;
     }
   }
   loadFeed();
