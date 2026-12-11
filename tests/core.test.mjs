@@ -806,6 +806,14 @@ describe('feed: which inbox transactions become entries', () => {
     useFake({ rpcStatus: 503 });
     await assert.rejects(() => feed(RPC, 10, false), /HTTP 503/);
   });
+  it('an empty inbox list is an error: the RPC keeps no history (the inbox already holds published updates)', async () => {
+    useFake(inboxState([]));
+    await assert.rejects(() => feed(RPC, 10, false), /no transaction history for the inbox/);
+  });
+  it('an inbox with transactions but no opendex memo is an empty feed, not an error', async () => {
+    useFake(inboxState([{ tx: memoTx(CREATOR, 'gm') }]));
+    assert.deepEqual(await feed(RPC, 10, false), []);
+  });
   it('asks the RPC for the inbox address with the given limit', async () => {
     useFake(inboxState(Array.from({ length: 5 }, () => ({ tx: memoTx(CREATOR, { mint: MINT }) }))));
     const out = await feed(RPC, 2, false);

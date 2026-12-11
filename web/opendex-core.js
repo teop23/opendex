@@ -442,6 +442,8 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
      Each entry is self-reported until `creatorOk` is true (fee payer equals the token's known creator wallet). */
   async function feed(rpcUrl = DEFAULT_RPC, limit = 20, verify = true) {
     const sigs = await rpc(rpcUrl, 'getSignaturesForAddress', [INBOX, { limit }]);
+    // the inbox already holds published updates, so an empty answer means this RPC keeps no history (publicnode does this), not an empty feed
+    if (!Array.isArray(sigs) || !sigs.length) throw new Error('this RPC returned no transaction history for the inbox, so the feed could not be read; set an RPC that keeps history');
     const out = [];
     for (const s of sigs) {
       if (s.err) continue;
