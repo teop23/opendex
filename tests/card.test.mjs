@@ -242,6 +242,37 @@ describe('functions/_lib/card.js: getUpdates (creator updates from the inbox, re
     assert.match(error, /could not be read/);
     assert.equal(JSON.parse(env.OPENDEX_CACHE.m.get('updates')).items.length, 1);
   });
+  const twoEntries = (extra = {}) => inbox({
+    sigs: { [INBOX]: [{ signature: sig(7), err: null, blockTime: 1700000000 }, { signature: sig(8), err: null, blockTime: 1690000000 }] },
+    txs: { [sig(7)]: memoTx(CREATOR, { mint: MINT, twitter: '@real' }), [sig(8)]: memoTx(CREATOR, { mint: MINT, twitter: '@older' }) },
+    ...extra,
+  });
+  it('one inbox transaction failing to load does not overwrite a fuller older copy (review finding 13)', async () => {
+    fake = installFake(twoEntries());
+    const env = { OPENDEX_CACHE: kv(), RPC_URLS: KEYED };
+    await getUpdates(env);
+    const old = JSON.parse(env.OPENDEX_CACHE.m.get('updates'));
+    assert.equal(old.items.length, 2);
+    old.at = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    env.OPENDEX_CACHE.m.set('updates', JSON.stringify(old));
+    fake.restore();
+    fake = installFake(twoEntries({ txErrors: { [sig(8)]: 'busy' } }));
+    const { items, cached, error } = await getUpdates(env);
+    assert.equal(cached, true);
+    assert.equal(items.length, 2);
+    assert.match(error, /1 of 2 inbox transactions could not be read/);
+    assert.equal(JSON.parse(env.OPENDEX_CACHE.m.get('updates')).items.length, 2);
+  });
+  it('a partial read with no older copy is still served, with the error', async () => {
+    fake = installFake(twoEntries({ txErrors: { [sig(8)]: 'busy' } }));
+    const { items, error } = await getUpdates({ OPENDEX_CACHE: kv(), RPC_URLS: KEYED });
+    assert.equal(items.length, 1);
+    assert.match(error, /1 of 2 inbox transactions could not be read/);
+  });
+  it('an RPC error message that quotes the keyed URL never reaches the caller', async () => {
+    fake = installFake(inbox({ sigErrors: { [INBOX]: `limited, see ${KEYED}` } }));
+    await assert.rejects(() => getUpdates({ OPENDEX_CACHE: kv(), RPC_URLS: KEYED }), (e) => !e.message.includes(SECRET));
+  });
   it('every RPC fails but an older copy exists: the older copy is served with the error', async () => {
     fake = installFake(inbox());
     const env = { OPENDEX_CACHE: kv(), RPC_URLS: KEYED };

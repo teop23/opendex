@@ -540,6 +540,8 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
     }
     // nothing could be read: an error, so callers keep an older copy instead of caching an empty feed; a few unreadable ones are skipped
     if (asked && unread === asked) throw new Error(`${unread} of ${asked} inbox transactions could not be read`);
+    // a partial read says so, so a cache can keep a fuller older copy (non-enumerable: the list itself stays a plain list)
+    Object.defineProperty(out, 'partial', { value: unread ? `${unread} of ${asked} inbox transactions could not be read` : null });
     return out;
   }
 
