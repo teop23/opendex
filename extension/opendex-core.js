@@ -351,7 +351,9 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
       return {
         value: sig,
         ok: true,
-        why: burn ? `burned ${amt} of ${shortKey(info.mint || info.account || '')}` : 'transaction confirmed',
+        // lpLock: only that the transaction exists and succeeded; what it locked, and for which token, is not read
+        ...(needBurn ? {} : { existsOnly: true }),
+        why: burn && needBurn ? `burned ${amt} of ${shortKey(info.mint || info.account || '')}` : 'transaction exists; what it locked is not checked',
         byCreator: (k0 && (k0.pubkey || k0)) === dev,
         at: tx.blockTime ? new Date(tx.blockTime * 1000) : null,
       };
@@ -361,7 +363,7 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
       if (!isAddress(addr)) return { value: addr, ok: false, why: 'not an address' };
       try {
         const a = await rpc(rpcUrl, 'getAccountInfo', [addr, { encoding: 'jsonParsed' }]);
-        return a && a.value ? { value: addr, ok: true, why: 'account exists, owner ' + shortKey(a.value.owner) } : { value: addr, ok: false, why: 'account not found' };
+        return a && a.value ? { value: addr, ok: true, existsOnly: true, why: 'account exists, owner ' + shortKey(a.value.owner) + '; what it holds is not checked' } : { value: addr, ok: false, why: 'account not found' };
       } catch (e) {
         return { value: addr, ok: null, why: 'rpc: ' + (e.message || e) };
       }
@@ -549,6 +551,8 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 
   const MEMO_MAX_BYTES = 566; // one transaction (README: whole memo under 566 bytes)
   const CLAIM_KEYS = ['lpBurn', 'lpLock', 'vesting', 'devWallets'];
+  // claims whose check proves only that a transaction or account exists, not that it concerns this token (never counted as verified)
+  const EXISTS_ONLY_CLAIMS = ['lpLock', 'vesting'];
   const memoFor = (socials, note, claims, mint) => {
     const body = {};
     socials = socials || {}; // missing socials means none
@@ -585,5 +589,5 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
     return 'website';
   }
 
-  root.OpenDex = { SHARED_AUTHORITIES, revoked, isoDay, linkLabel, isAddress, build, onChain, onChainRaw, metadataPda, jupiter, rugcheck, dexscreener, creatorUpdate, verifyClaims, feed, memoFor, DEFAULT_RPC, MEMO_PROGRAM, MEMO_PREFIX, INBOX, SOCIAL_KEYS, CLAIM_KEYS, MEMO_MAX_BYTES };
+  root.OpenDex = { SHARED_AUTHORITIES, revoked, isoDay, linkLabel, isAddress, build, onChain, onChainRaw, metadataPda, jupiter, rugcheck, dexscreener, creatorUpdate, verifyClaims, feed, memoFor, DEFAULT_RPC, MEMO_PROGRAM, MEMO_PREFIX, INBOX, SOCIAL_KEYS, CLAIM_KEYS, EXISTS_ONLY_CLAIMS, MEMO_MAX_BYTES };
 })(typeof window !== 'undefined' ? window : globalThis);

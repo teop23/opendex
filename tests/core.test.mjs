@@ -342,10 +342,11 @@ describe('verifyClaims: lpBurn needs a real burn in that transaction', () => {
 
 describe('verifyClaims: lpLock, vesting, dev wallets', () => {
   const S = sig(11);
-  it('lpLock passes for a confirmed transaction and says only "transaction confirmed"', async () => {
+  it('lpLock passes for a confirmed transaction and says only that it exists, not what it locked (review finding 11)', async () => {
     const out = await verifyWith({ txs: { [S]: tx({ payer: CREATOR, ixs: [memoIx('lock')] }) } }, { lpLock: S });
     assert.equal(out.lpLock.ok, true);
-    assert.equal(out.lpLock.why, 'transaction confirmed');
+    assert.equal(out.lpLock.existsOnly, true);
+    assert.equal(out.lpLock.why, 'transaction exists; what it locked is not checked');
   });
   it('lpLock does not need a burn', async () => {
     const out = await verifyWith({ txs: { [S]: tx({ payer: CREATOR, ixs: [] }) } }, { lpLock: S });
@@ -362,7 +363,8 @@ describe('verifyClaims: lpLock, vesting, dev wallets', () => {
     const V = addr(20);
     const out = await verifyWith({ accounts: { [V]: { owner: addr(21), data: {} } } }, { vesting: V });
     assert.equal(out.vesting.ok, true);
-    assert.match(out.vesting.why, /^account exists, owner /);
+    assert.equal(out.vesting.existsOnly, true);
+    assert.match(out.vesting.why, /^account exists, owner \S+; what it holds is not checked$/);
   });
   it('vesting fails when no account exists at that address', async () => {
     const out = await verifyWith({ accounts: {} }, { vesting: addr(22) });

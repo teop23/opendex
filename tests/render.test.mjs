@@ -101,6 +101,13 @@ describe('extension strip items from a JSON card', () => {
     assert.match(t, /mint \/ freeze: unknown/);
     assert.doesNotMatch(t, /authority live/);
   });
+  it('lpLock and vesting claims are shown as existing, never counted as verified', async () => {
+    const c = await wireCard();
+    c.creator.claims = { lpLock: { value: sig(2), ok: true, existsOnly: true, why: 'x' }, vesting: { value: addr(9), ok: true, existsOnly: true, why: 'x' } };
+    const t = text(stripItems(c));
+    assert.doesNotMatch(t, /claims \d+\/\d+ verified/);
+    assert.match(t, /2 claims exist, not checked against this token/);
+  });
   it('a memo from another wallet is not shown as signed', async () => {
     const c = await wireCard({ txs: { [sig(1)]: memoTx(OTHER, { mint: MINT, twitter: '@fake' }) } });
     assert.doesNotMatch(text(stripItems(c)), /creator-signed update/);
