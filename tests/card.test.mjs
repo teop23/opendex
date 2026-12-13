@@ -346,6 +346,8 @@ describe('functions/t/[mint].js: meta tags', () => {
 
 describe('functions/_lib/card.js: verdict', () => {
   const claim = (ok) => ({ value: 'x', ok, why: '' });
+// a claim the reader tied to this token (burn of its pool's LP, lock of that LP, vesting of this mint)
+const tied = () => ({ value: 'x', ok: true, forToken: true, why: '' });
   it('no creator memo: NO SIGNED LINKS', () => assert.equal(verdict({ creator: null, creatorWallet: addr(1), errors: {} }).key, 'none'));
   it('no creator wallet known: nothing was checked, so it is not "creator has not published"', () => {
     const v = verdict({ creator: null, creatorWallet: null, errors: {} });
@@ -366,16 +368,16 @@ describe('functions/_lib/card.js: verdict', () => {
   });
   it('an unchecked claim is named in the detail, never "links only, no on-chain claims"', () => {
     assert.equal(verdict({ creator: { claims: { lpBurn: claim(null) } } }).detail, '1 on-chain claim could not be checked');
-    assert.equal(verdict({ creator: { claims: { lpBurn: claim(true), lpLock: claim(null) } } }).detail, '1/1 claims verified on-chain, 1 could not be checked');
+    assert.equal(verdict({ creator: { claims: { lpBurn: tied(), lpLock: claim(null) } } }).detail, '1/1 claims verified on-chain, 1 could not be checked');
   });
-  it('lpLock and vesting only prove something exists: alone they never read "verified on-chain" (review finding 11)', () => {
+  it('claims not tied to this token only prove something exists: alone they never read "verified on-chain" (review finding 11)', () => {
     const v = verdict({ creator: { claims: { lpLock: claim(true), vesting: claim(true) } } });
     assert.equal(v.key, 'signed');
     assert.equal(v.detail, '2 claims point to things that exist; whether they concern this token is not checked');
     assert.doesNotMatch(v.detail, /verified/);
   });
-  it('next to a verified burn, lpLock is named as existing, not counted as verified', () => {
-    const v = verdict({ creator: { claims: { lpBurn: claim(true), lpLock: claim(true) } } });
+  it('next to a verified burn, an untied lpLock is named as existing, not counted as verified', () => {
+    const v = verdict({ creator: { claims: { lpBurn: tied(), lpLock: claim(true) } } });
     assert.equal(v.key, 'verified');
     assert.equal(v.detail, '1/1 claims verified on-chain; 1 more exists, not checked against this token');
   });
@@ -383,7 +385,12 @@ describe('functions/_lib/card.js: verdict', () => {
     assert.equal(verdict({ creator: { claims: { lpLock: claim(false) } } }).key, 'failed');
   });
   it('all checked claims passing gives verified', () => {
-    assert.equal(verdict({ creator: { claims: { lpBurn: claim(true), lpLock: claim(true) } } }).key, 'verified');
+    assert.equal(verdict({ creator: { claims: { lpBurn: tied(), lpLock: tied(), vesting: tied() } } }).key, 'verified');
+  });
+  it('a burn without forToken (a card cached before claims were tied to the token) reads as existing, never verified', () => {
+    const v = verdict({ creator: { claims: { lpBurn: claim(true) } } });
+    assert.equal(v.key, 'signed');
+    assert.doesNotMatch(v.detail, /verified/);
   });
   it('dev wallets alone are self-declared and must not read as "verified on-chain"', () => {
     const v = verdict({ creator: { claims: { devWallets: [{ value: addr(5), ok: true, why: 'self-declared' }] } } });
@@ -391,12 +398,12 @@ describe('functions/_lib/card.js: verdict', () => {
     assert.ok(!/verified/.test(v.detail), v.detail);
   });
   it('dev wallets next to a verified claim are left out of the count: 1/1, not 2/2', () => {
-    const v = verdict({ creator: { claims: { lpBurn: claim(true), devWallets: [{ value: addr(5), ok: true, why: 'self-declared' }] } } });
+    const v = verdict({ creator: { claims: { lpBurn: tied(), devWallets: [{ value: addr(5), ok: true, why: 'self-declared' }] } } });
     assert.equal(v.key, 'verified');
     assert.equal(v.detail, '1/1 claims verified on-chain');
   });
   it('a malformed dev wallet still counts as a failed claim', () => {
-    const v = verdict({ creator: { claims: { lpBurn: claim(true), devWallets: [{ value: 'nope', ok: false, why: 'not an address' }] } } });
+    const v = verdict({ creator: { claims: { lpBurn: tied(), devWallets: [{ value: 'nope', ok: false, why: 'not an address' }] } } });
     assert.equal(v.key, 'failed');
   });
 });

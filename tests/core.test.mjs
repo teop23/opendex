@@ -2,7 +2,7 @@
    Every RPC and HTTP answer is hand-built in tests/fixtures/fake-chain.mjs. No network. */
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { OpenDex, RPC, addr, sig, memoIx, burnIx, tx, memoText, memoTx, mintAccount, installFake, TOKEN_2022, TOKEN_LEGACY } from './fixtures/fake-chain.mjs';
+import { OpenDex, RPC, addr, sig, memoIx, burnIx, tx, bal, rawAccount, memoText, memoTx, mintAccount, installFake, TOKEN_2022, TOKEN_LEGACY } from './fixtures/fake-chain.mjs';
 
 const { memoFor, verifyClaims, creatorUpdate, feed, linkLabel, MEMO_PREFIX, INBOX } = OpenDex;
 const CREATOR = addr(1);
@@ -309,9 +309,11 @@ describe('verifyClaims: lpBurn needs a real burn in that transaction', () => {
     const out = await verifyWith({ txs: { [S]: tx({ payer: CREATOR, ixs: [burnIx()], plainKeys: true }) } }, { lpBurn: S });
     assert.equal(out.lpBurn.byCreator, true);
   });
-  it('a burn is not tied to the token or pool of the memo: any token burn passes (documented limit, the README only asks for "an SPL token burn")', async () => {
+  it('without the token and its pools, a burn only exists: it is not tied to any pool, so it is not counted as verified', async () => {
     const out = await verifyWith({ txs: { [S]: tx({ payer: OTHER, ixs: [burnIx('1')] }) } }, { lpBurn: S }, CREATOR);
     assert.equal(out.lpBurn.ok, true);
+    assert.equal(out.lpBurn.forToken, undefined);
+    assert.match(out.lpBurn.why, /which pool that token belongs to is not checked$/);
   });
   it('a burn of zero tokens does not prove an LP burn', async () => {
     const out = await verifyWith({ txs: { [S]: tx({ payer: CREATOR, ixs: [burnIx('0')] }) } }, { lpBurn: S });
@@ -340,12 +342,193 @@ describe('verifyClaims: lpBurn needs a real burn in that transaction', () => {
   });
 });
 
+/* Claims tied to this token. Program ids and offsets: research/claims-programs.md (each checked against a real mainnet account). */
+const PUMPSWAP = 'pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA';
+const RAY_V4 = '675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8';
+const RAY_CPMM = 'CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C';
+const METEORA = 'Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB';
+const RAY_LOCK = 'LockrWmn6K5twhz3y9w1dQERbmgSaRkfnTeTKbpofwE';
+const RAY_CPMM_LOCK_AUTH = '3f7GcQFG397GAaEnv51zR6tsTVihYRydnydDD1cXekxH';
+const JUP_LOCK = 'LocpQgucEQHbqNABEYvBvwoxCPsSbG91A1QaQhQQqjn';
+const JUP_DISC = [244, 119, 183, 4, 73, 116, 135, 195];
+const STREAMFLOW = 'strmRqUCoQUgGUan5YhzUZa6KqdzwX5L6FpUxfmKg5m';
+const BONFIDA = 'CChTq6PthWU82YZkbveA3WDf7s97BWhBK4Vx9bmsT743';
+const WSOL = 'So11111111111111111111111111111111111111112';
+const LP = addr(91); // the mint burnIx burns
+const POOL = addr(70), POOL_B = addr(71), TA = addr(72), ESCROW = addr(73);
+const pumpPool = (lp = LP, base = MINT, quote = WSOL) => rawAccount(PUMPSWAP, 300, { 107: lp, 43: base, 75: quote });
+const tiedWith = async (state, claims, ctx = { mint: MINT, pools: [POOL] }) => {
+  useFake(state);
+  return verifyClaims(claims, CREATOR, RPC, ctx);
+};
+
+describe('verifyClaims: lpBurn must burn the LP token of a pool that trades this token', () => {
+  const S = sig(12);
+  const burnTx = (ix = burnIx('5000')) => ({ [S]: tx({ payer: CREATOR, ixs: [ix] }) });
+  it('a burn of this token\'s PumpSwap pool LP is verified for this token', async () => {
+    const out = await tiedWith({ txs: burnTx(), raw: { [POOL]: pumpPool() } }, { lpBurn: S });
+    assert.equal(out.lpBurn.ok, true);
+    assert.equal(out.lpBurn.forToken, true);
+    assert.match(out.lpBurn.why, /^burned 5000 LP of this token's PumpSwap pool /);
+  });
+  for (const [name, owner, size, off] of [['Raydium AMM v4', RAY_V4, 752, { 464: LP, 400: WSOL, 432: MINT }], ['Raydium CPMM', RAY_CPMM, 637, { 136: LP, 168: WSOL, 200: MINT }], ['Meteora DAMM v1', METEORA, 1387, { 8: LP, 40: MINT, 72: WSOL }]]) {
+    it(`a burn of a ${name} pool's LP is tied by that program's layout, with this token on either side`, async () => {
+      const out = await tiedWith({ txs: burnTx(), raw: { [POOL]: rawAccount(owner, size, off) } }, { lpBurn: S });
+      assert.equal(out.lpBurn.forToken, true, out.lpBurn.why);
+      assert.match(out.lpBurn.why, new RegExp(name));
+    });
+  }
+  it('a burn of another mint fails: it is not the LP token of any pool listed for this token', async () => {
+    const out = await tiedWith({ txs: burnTx(), raw: { [POOL]: pumpPool(addr(95)) } }, { lpBurn: S });
+    assert.equal(out.lpBurn.ok, false);
+    assert.match(out.lpBurn.why, /is not the LP token of any pool listed for this token$/);
+  });
+  it('the LP of a listed pool that trades another token is never verified for this token', async () => {
+    const out = await tiedWith({ txs: burnTx(), raw: { [POOL]: pumpPool(LP, MINT2) } }, { lpBurn: S });
+    assert.equal(out.lpBurn.forToken, undefined);
+    fake.restore(); fake = null;
+    // next to a real pool of this token, it fails
+    const two = await tiedWith({ txs: burnTx(), raw: { [POOL]: pumpPool(LP, MINT2), [POOL_B]: pumpPool(addr(95)) } }, { lpBurn: S }, { mint: MINT, pools: [POOL, POOL_B] });
+    assert.equal(two.lpBurn.ok, false);
+  });
+  it('a pool account owned by a program that is not a known pool program is not trusted, whatever its bytes say', async () => {
+    const out = await tiedWith({ txs: burnTx(), raw: { [POOL]: rawAccount(addr(80), 300, { 107: LP, 43: MINT, 75: WSOL }) } }, { lpBurn: S });
+    assert.equal(out.lpBurn.forToken, undefined);
+  });
+  it('burning the token itself is not an LP burn', async () => {
+    const ix = burnIx('5000');
+    ix.parsed.info.mint = MINT;
+    const out = await tiedWith({ txs: burnTx(ix) }, { lpBurn: S });
+    assert.equal(out.lpBurn.ok, false);
+    assert.equal(out.lpBurn.why, 'burned the token itself, not an LP token');
+  });
+  it('a second, matching burn in the same transaction is found', async () => {
+    const other = burnIx('1'); other.parsed.info.mint = addr(96);
+    const out = await tiedWith({ txs: { [S]: tx({ payer: CREATOR, ixs: [other, burnIx('7')] }) }, raw: { [POOL]: pumpPool() } }, { lpBurn: S });
+    assert.equal(out.lpBurn.forToken, true);
+  });
+  it('pools unknown (the Dexscreener pair list failed): the burn exists, not tied, not failed', async () => {
+    const out = await tiedWith({ txs: burnTx() }, { lpBurn: S }, { mint: MINT, pools: null });
+    assert.equal(out.lpBurn.ok, true);
+    assert.equal(out.lpBurn.forToken, undefined);
+    assert.deepEqual(fake.rpcMethods.filter((m) => m.startsWith('getMultipleAccounts')), []);
+  });
+  it('no pool with an LP token listed (only concentrated pools): the burn exists, not tied, not failed', async () => {
+    const out = await tiedWith({ txs: burnTx(), raw: { [POOL]: rawAccount('CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK', 1544, { 73: MINT, 105: WSOL }) } }, { lpBurn: S });
+    assert.equal(out.lpBurn.ok, true);
+    assert.equal(out.lpBurn.forToken, undefined);
+    assert.match(out.lpBurn.why, /no pool with an LP token is listed for this token/);
+  });
+  it('the pool read failing leaves the claim unchecked (ok null), never failed', async () => {
+    const out = await tiedWith({ txs: burnTx(), multiError: 'node is behind' }, { lpBurn: S });
+    assert.equal(out.lpBurn.ok, null);
+  });
+});
+
+describe('verifyClaims: lpLock must deposit this token\'s LP into a lock contract', () => {
+  const S = sig(13);
+  const lockTx = (owner, { amount = 500, before = null, mint = LP, keys = [TA], ixs = [] } = {}) => ({
+    [S]: tx({ payer: CREATOR, ixs, keys, pre: before === null ? [] : [bal(1, mint, owner, before)], post: [bal(1, mint, owner, amount)] }),
+  });
+  it('CPMM LP deposited to the Raydium Burn & Earn lock authority is verified for this token', async () => {
+    const out = await tiedWith({ txs: lockTx(RAY_CPMM_LOCK_AUTH), raw: { [POOL]: rawAccount(RAY_CPMM, 637, { 136: LP, 168: WSOL, 200: MINT }) } }, { lpLock: S });
+    assert.equal(out.lpLock.forToken, true);
+    assert.match(out.lpLock.why, /^locked 500 LP of this token's Raydium CPMM pool \S+ in Raydium Burn & Earn$/);
+  });
+  it('LP deposited to a Meteora lock escrow for this pool is verified', async () => {
+    const pool = rawAccount(METEORA, 1387, { 8: LP, 40: MINT, 72: WSOL });
+    const out = await tiedWith({ txs: lockTx(ESCROW), raw: { [POOL]: pool, [ESCROW]: rawAccount(METEORA, 160, { 8: POOL }) } }, { lpLock: S });
+    assert.equal(out.lpLock.forToken, true);
+    assert.match(out.lpLock.why, /Meteora lock escrow$/);
+  });
+  it('a Meteora escrow for another pool does not count', async () => {
+    const pool = rawAccount(METEORA, 1387, { 8: LP, 40: MINT, 72: WSOL });
+    const out = await tiedWith({ txs: lockTx(ESCROW), raw: { [POOL]: pool, [ESCROW]: rawAccount(METEORA, 160, { 8: POOL_B }) } }, { lpLock: S });
+    assert.equal(out.lpLock.forToken, undefined);
+  });
+  it('LP deposited to a Jupiter Lock escrow that names the LP mint is verified', async () => {
+    const out = await tiedWith({ txs: lockTx(ESCROW), raw: { [POOL]: pumpPool(), [ESCROW]: rawAccount(JUP_LOCK, 296, { 40: LP }, JUP_DISC) } }, { lpLock: S });
+    assert.equal(out.lpLock.forToken, true);
+    assert.match(out.lpLock.why, /in Jupiter Lock$/);
+  });
+  it('a lock not owning this token\'s LP account (LP sent to an ordinary wallet) only exists, never verified', async () => {
+    const out = await tiedWith({ txs: lockTx(addr(81)), raw: { [POOL]: pumpPool() } }, { lpLock: S });
+    assert.equal(out.lpLock.ok, true);
+    assert.equal(out.lpLock.forToken, undefined);
+    assert.match(out.lpLock.why, /not into a lock contract opendex can read$/);
+  });
+  it('a Jupiter Lock escrow without the right discriminator is not trusted', async () => {
+    const out = await tiedWith({ txs: lockTx(ESCROW), raw: { [POOL]: pumpPool(), [ESCROW]: rawAccount(JUP_LOCK, 296, { 40: LP }) } }, { lpLock: S });
+    assert.equal(out.lpLock.forToken, undefined);
+  });
+  it('a lock of another token\'s LP fails: no LP of this token\'s pools was deposited', async () => {
+    const out = await tiedWith({ txs: lockTx(RAY_CPMM_LOCK_AUTH, { mint: addr(95) }), raw: { [POOL]: pumpPool() } }, { lpLock: S });
+    assert.equal(out.lpLock.ok, false);
+    assert.equal(out.lpLock.why, "no LP token of this token's pools was deposited in this transaction");
+  });
+  it('LP leaving the lock (balance went down) is not a deposit', async () => {
+    const out = await tiedWith({ txs: lockTx(RAY_CPMM_LOCK_AUTH, { amount: 100, before: 500 }), raw: { [POOL]: pumpPool() } }, { lpLock: S });
+    assert.equal(out.lpLock.ok, false);
+  });
+  it('a Raydium lock transaction with no LP tokens (a CLMM position lock) only exists, never fails', async () => {
+    const out = await tiedWith({ txs: { [S]: tx({ payer: CREATOR, keys: [RAY_LOCK] }) }, raw: { [POOL]: pumpPool() } }, { lpLock: S });
+    assert.equal(out.lpLock.ok, true);
+    assert.equal(out.lpLock.forToken, undefined);
+  });
+});
+
+describe('verifyClaims: vesting must be a vesting contract for this mint', () => {
+  const V = addr(74);
+  it('a Jupiter Lock escrow for this mint is verified', async () => {
+    const out = await tiedWith({ raw: { [V]: rawAccount(JUP_LOCK, 296, { 40: MINT }, JUP_DISC) } }, { vesting: V });
+    assert.equal(out.vesting.forToken, true);
+    assert.equal(out.vesting.why, 'Jupiter Lock contract for this token; the amount still locked is not checked');
+  });
+  it('a Streamflow stream for another mint fails', async () => {
+    const out = await tiedWith({ raw: { [V]: rawAccount(STREAMFLOW, 1104, { 177: MINT2 }) } }, { vesting: V });
+    assert.equal(out.vesting.ok, false);
+    assert.match(out.vesting.why, /^Streamflow contract for another token, /);
+  });
+  it('a Bonfida vesting account (65 bytes plus 16 per schedule) for this mint is verified', async () => {
+    const out = await tiedWith({ raw: { [V]: rawAccount(BONFIDA, 65 + 32, { 32: MINT }) } }, { vesting: V });
+    assert.equal(out.vesting.forToken, true);
+  });
+  it('an account owned by Jupiter Lock without its escrow discriminator only exists', async () => {
+    const out = await tiedWith({ raw: { [V]: rawAccount(JUP_LOCK, 296, { 40: MINT }) } }, { vesting: V });
+    assert.equal(out.vesting.ok, true);
+    assert.equal(out.vesting.forToken, undefined);
+  });
+  it('without the token, a vesting contract names what it holds but is not tied', async () => {
+    const out = await tiedWith({ raw: { [V]: rawAccount(JUP_LOCK, 296, { 40: MINT }, JUP_DISC) } }, { vesting: V }, {});
+    assert.equal(out.vesting.ok, true);
+    assert.equal(out.vesting.forToken, undefined);
+  });
+  it('the account read failing leaves the claim unchecked (ok null)', async () => {
+    const out = await tiedWith({ multiError: 'node is behind' }, { vesting: V });
+    assert.equal(out.vesting.ok, null);
+  });
+});
+
+describe('claims reach the reader with this token and its Dexscreener pools', () => {
+  it('dexscreener lists every pair address as pools, dropping ones that are not addresses', async () => {
+    useFake({ dexOrders: { orders: [], boosts: [] }, dexPairs: [{ pairAddress: POOL }, { pairAddress: 'nope' }, {}] });
+    const d = await OpenDex.dexscreener(MINT);
+    assert.deepEqual(d.pools, [POOL]);
+  });
+  it('creatorUpdate ties a memo\'s lpBurn to the pools it is given', async () => {
+    const S = sig(14);
+    useFake({ sigs: { [CREATOR]: [{ signature: sig(1), err: null }] }, txs: { [sig(1)]: memoTx(CREATOR, { mint: MINT, claims: { lpBurn: S } }), [S]: tx({ payer: CREATOR, ixs: [burnIx('5')] }) }, raw: { [POOL]: pumpPool() } });
+    const u = await creatorUpdate(CREATOR, RPC, 25, MINT, [POOL]);
+    assert.equal(u.claims.lpBurn.forToken, true);
+  });
+});
+
 describe('verifyClaims: lpLock, vesting, dev wallets', () => {
   const S = sig(11);
   it('lpLock passes for a confirmed transaction and says only that it exists, not what it locked (review finding 11)', async () => {
     const out = await verifyWith({ txs: { [S]: tx({ payer: CREATOR, ixs: [memoIx('lock')] }) } }, { lpLock: S });
     assert.equal(out.lpLock.ok, true);
-    assert.equal(out.lpLock.existsOnly, true);
+    assert.equal(out.lpLock.forToken, undefined);
     assert.equal(out.lpLock.why, 'transaction exists; what it locked is not checked');
   });
   it('lpLock does not need a burn', async () => {
@@ -359,15 +542,15 @@ describe('verifyClaims: lpLock, vesting, dev wallets', () => {
     out = await verifyWith({ txs: {} }, { lpLock: S });
     assert.equal(out.lpLock.ok, false);
   });
-  it('vesting passes when the account exists and names its owner', async () => {
+  it('vesting at an account no known vesting program owns: exists, names its owner, not tied to the token', async () => {
     const V = addr(20);
-    const out = await verifyWith({ accounts: { [V]: { owner: addr(21), data: {} } } }, { vesting: V });
+    const out = await verifyWith({ raw: { [V]: rawAccount(addr(21), 64) } }, { vesting: V });
     assert.equal(out.vesting.ok, true);
-    assert.equal(out.vesting.existsOnly, true);
-    assert.match(out.vesting.why, /^account exists, owner \S+; what it holds is not checked$/);
+    assert.equal(out.vesting.forToken, undefined);
+    assert.match(out.vesting.why, /^account exists, owner \S+; not a vesting contract opendex can read$/);
   });
   it('vesting fails when no account exists at that address', async () => {
-    const out = await verifyWith({ accounts: {} }, { vesting: addr(22) });
+    const out = await verifyWith({ raw: {} }, { vesting: addr(22) });
     assert.equal(out.vesting.ok, false);
     assert.equal(out.vesting.why, 'account not found');
   });
@@ -460,7 +643,7 @@ describe('verifyClaims: an RPC error is "unknown" (ok: null), never a pass and n
   });
   it('a JSON-RPC error on the account lookup gives ok null for vesting', async () => {
     const V = addr(71);
-    const out = await verifyWith({ accountErrors: { [V]: 'rate limited' } }, { vesting: V });
+    const out = await verifyWith({ multiError: 'rate limited' }, { vesting: V });
     assert.equal(out.vesting.ok, null);
   });
   it('the error text names the host only, so a keyed RPC URL does not end up in the result', async () => {

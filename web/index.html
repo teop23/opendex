@@ -329,8 +329,8 @@
     /* 1. verdict: what the creator wallet did. Never a safety rating. */
     const cl = (c.creator && c.creator.claims) || {};
     // dev wallets are self-declared (ok:true only means the string is an address), so they never count as verified
-    // lpLock and vesting prove only that a transaction or account exists, not that it concerns this token: shown, never counted as checking out
-    const flat = Object.entries(cl).flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => ({ ...x, self: k === 'devWallets', existsOnly: OpenDex.EXISTS_ONLY_CLAIMS.includes(k) })));
+    // any other claim counts only when the reader tied it to this token (forToken); one that only proves a transaction or account exists is shown, never counted
+    const flat = Object.entries(cl).flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => ({ ...x, self: k === 'devWallets', existsOnly: k !== 'devWallets' && x.forToken !== true })));
     const checked = flat.filter((x) => x.ok === false || (x.ok === true && !x.self && !x.existsOnly));
     const existsN = flat.filter((x) => x.ok === true && x.existsOnly).length;
     const existsTxt = existsN ? ` ${existsN} more ${existsN > 1 ? 'point to things that exist' : 'points to something that exists'}; whether ${existsN > 1 ? 'they concern' : 'it concerns'} this token is not checked.` : '';
@@ -489,7 +489,7 @@
         return `<a href="${link}" target="_blank" rel="noopener">${esc(short(x.value))}</a>${x.why ? ' <span class="mute">' + esc(x.why) + '</span>' : ''}${x.byCreator === false ? ' <span class="bad">not sent by creator</span>' : ''}`;
       }).join('<br>');
       const anyFail = arr.some((x) => x.ok === false), allOk = k !== 'devWallets' && arr.length && arr.every((x) => x.ok === true);
-      const s = anyFail ? '<span class="bad">FAILED</span>' : arr.some((x) => x.ok === null) ? '<span class="mute">not checked</span>' : allOk && OpenDex.EXISTS_ONLY_CLAIMS.includes(k) ? '<span class="mute">exists</span>' : allOk ? '<span class="ok">ok</span>' : '<span class="mute">self-declared</span>';
+      const s = anyFail ? '<span class="bad">FAILED</span>' : arr.some((x) => x.ok === null) ? '<span class="mute">not checked</span>' : allOk && !arr.every((x) => x.forToken === true) ? '<span class="mute">exists</span>' : allOk ? '<span class="ok">ok</span>' : '<span class="mute">self-declared</span>';
       out.push(row(NAME[k] || esc(k), d, s, true));
     }
     return out;
