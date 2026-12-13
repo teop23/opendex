@@ -101,12 +101,19 @@ describe('extension strip items from a JSON card', () => {
     assert.match(t, /mint \/ freeze: unknown/);
     assert.doesNotMatch(t, /authority live/);
   });
-  it('lpLock and vesting claims are shown as existing, never counted as verified', async () => {
+  it('claims not tied to this token are shown as existing, never counted as verified', async () => {
     const c = await wireCard();
-    c.creator.claims = { lpLock: { value: sig(2), ok: true, existsOnly: true, why: 'x' }, vesting: { value: addr(9), ok: true, existsOnly: true, why: 'x' } };
+    c.creator.claims = { lpLock: { value: sig(2), ok: true, why: 'x' }, vesting: { value: addr(9), ok: true, why: 'x' } };
     const t = text(stripItems(c));
     assert.doesNotMatch(t, /claims \d+\/\d+ verified/);
     assert.match(t, /2 claims exist, not checked against this token/);
+  });
+  it('claims tied to this token count as verified; an untied one next to them is named as existing', async () => {
+    const c = await wireCard();
+    c.creator.claims = { lpBurn: { value: sig(3), ok: true, forToken: true, why: 'x' }, lpLock: { value: sig(2), ok: true, forToken: true, why: 'x' }, vesting: { value: addr(9), ok: true, why: 'x' } };
+    const t = text(stripItems(c));
+    assert.match(t, /claims 2\/2 verified/);
+    assert.match(t, /1 claim exists, not checked against this token/);
   });
   it('a memo from another wallet is not shown as signed', async () => {
     const c = await wireCard({ txs: { [sig(1)]: memoTx(OTHER, { mint: MINT, twitter: '@fake' }) } });

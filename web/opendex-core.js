@@ -296,7 +296,8 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
     const [orders, pairs] = await Promise.all([
       // a token with no orders gets 200 {"orders":[],"boosts":[]}, so a failure here is an outage: let it reach errors.dex instead of reading as "not paid"
       fetchJson(`https://api.dexscreener.com/orders/v1/solana/${mint}`),
-      fetchJson(`https://api.dexscreener.com/token-pairs/v1/solana/${mint}`).catch(() => []),
+      // a failed pair list is null, not [], so claims can tell "no pools" from "pools unknown"
+      fetchJson(`https://api.dexscreener.com/token-pairs/v1/solana/${mint}`).catch(() => null),
     ]);
     const profile = (orders.orders || []).filter((o) => o.type === 'tokenProfile');
     const approved = profile.find((o) => o.status === 'approved');
@@ -316,18 +317,74 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
       priceUsd: p ? Number(p.priceUsd) : null,
       liquidityUsd: p && p.liquidity ? p.liquidity.usd : null,
       dexId: p ? p.dexId : null,
+      // every listed pool address, read from chain later to tie LP claims to this token; null when the list failed
+      pools: Array.isArray(pairs) ? pairs.map((x) => x && x.pairAddress).filter((a) => typeof a === 'string' && isAddress(a)) : null,
     };
   }
 
   /* Claims are the part of a memo that can be checked on-chain. Self-reported links are not a signal;
-     a claim that points to a real burn/lock transaction is. A claim that fails verification is reported as such
-     so readers can treat it as a skip flag. */
+     a claim that points to a real burn, lock or vesting contract is. A claim that fails verification is reported as such
+     so readers can treat it as a skip flag. A claim counts as verified only when its result carries forToken: the burn,
+     lock or vesting contract was read and concerns this token. ok:true without forToken means only that the transaction
+     or account exists (an unknown lock program, or this token's pools could not be listed).
+     Program ids and byte offsets: research/claims-programs.md, each checked against a real mainnet account. */
   const SIG_RE = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/;
   const shortKey = (a) => (a ? String(a).slice(0, 4) + '…' + String(a).slice(-4) : '');
-  async function verifyClaims(claims, dev, rpcUrl) {
+  // pool programs whose pools have a fungible LP token: offsets of the LP mint and of the two traded mints in the raw pool account
+  const LP_POOLS = {
+    '675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8': { name: 'Raydium AMM v4', lp: 464, a: 400, b: 432 },
+    'CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C': { name: 'Raydium CPMM', lp: 136, a: 168, b: 200 },
+    'pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA': { name: 'PumpSwap', lp: 107, a: 43, b: 75 },
+    'Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB': { name: 'Meteora DAMM v1', lp: 8, a: 40, b: 72 },
+  };
+  const RAYDIUM_LOCK = 'LockrWmn6K5twhz3y9w1dQERbmgSaRkfnTeTKbpofwE';
+  // Raydium Burn & Earn keeps locked CPMM LP in this PDA's token account; it holds no data, so it is matched by address
+  const RAYDIUM_CPMM_LOCK_AUTH = '3f7GcQFG397GAaEnv51zR6tsTVihYRydnydDD1cXekxH';
+  const METEORA_DAMM1 = 'Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB'; // its lockEscrow accounts: 160 bytes, pool at 8
+  const JUP_DISC = [244, 119, 183, 4, 73, 116, 135, 195];
+  // vesting and token-lock contracts: the record names the mint it holds
+  const VESTING = {
+    LocpQgucEQHbqNABEYvBvwoxCPsSbG91A1QaQhQQqjn: { name: 'Jupiter Lock', mint: 40, fits: (d) => d.length === 296 && JUP_DISC.every((x, i) => d[i] === x) },
+    strmRqUCoQUgGUan5YhzUZa6KqdzwX5L6FpUxfmKg5m: { name: 'Streamflow', mint: 177, fits: (d) => d.length === 1104 },
+    CChTq6PthWU82YZkbveA3WDf7s97BWhBK4Vx9bmsT743: { name: 'Bonfida vesting', mint: 32, fits: (d) => d.length >= 65 && (d.length - 65) % 16 === 0 },
+  };
+  const keyAt = (d, off) => (d.length >= off + 32 ? b58encode(d.subarray(off, off + 32)) : null);
+  // raw accounts by address, null where none exists
+  const rawAccounts = async (rpcUrl, list) => {
+    const r = await rpc(rpcUrl, 'getMultipleAccounts', [list, { encoding: 'base64' }]);
+    const vals = (r && r.value) || [];
+    const out = {};
+    list.forEach((a, i) => {
+      const v = vals[i];
+      out[a] = v && Array.isArray(v.data) ? { owner: v.owner, data: Uint8Array.from(atob(v.data[0]), (c) => c.charCodeAt(0)) } : null;
+    });
+    return out;
+  };
+  const rawOf = (b) => { const a = b && b.uiTokenAmount && b.uiTokenAmount.amount; return typeof a === 'string' && /^\d+$/.test(a) ? BigInt(a) : 0n; };
+
+  /* ctx.mint: the token the memo is about. ctx.pools: pool addresses Dexscreener lists for it (null when that list failed).
+     Dexscreener only names candidates; each pool is read from chain and kept only when its program is known and it trades ctx.mint. */
+  async function verifyClaims(claims, dev, rpcUrl, ctx = {}) {
     if (!claims || typeof claims !== 'object') return null;
     const out = {};
-    const txClaim = async (sig, needBurn) => {
+    const mint = ctx.mint && isAddress(ctx.mint) ? ctx.mint : null;
+    let poolsP = null;
+    // this token's pools that have an LP token; null when they cannot be listed
+    const lpPools = () => poolsP || (poolsP = (async () => {
+      if (!mint || !Array.isArray(ctx.pools)) return null;
+      const list = [...new Set(ctx.pools.filter((p) => isAddress(p)))].slice(0, 30);
+      if (!list.length) return [];
+      const acc = await rawAccounts(rpcUrl, list);
+      const found = [];
+      for (const a of list) {
+        const v = acc[a], L = v && LP_POOLS[v.owner];
+        if (!L) continue;
+        const lp = keyAt(v.data, L.lp);
+        if (lp && (keyAt(v.data, L.a) === mint || keyAt(v.data, L.b) === mint)) found.push({ pool: a, lpMint: lp, name: L.name });
+      }
+      return found;
+    })());
+    const txClaim = async (sig, isBurn) => {
       sig = String(sig);
       if (!SIG_RE.test(sig)) return { value: sig, ok: false, why: 'not a signature' };
       let tx;
@@ -340,33 +397,75 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
       if (tx.meta && tx.meta.err) return { value: sig, ok: false, why: 'transaction failed' };
       const inner = ((tx.meta && tx.meta.innerInstructions) || []).flatMap((i) => i.instructions || []);
       const ixs = [...(tx.transaction.message.instructions || []), ...inner];
-      const burns = ixs.filter((ix) => (ix.program === 'spl-token' || ix.program === 'spl-token-2022') && ix.parsed && /^burn/.test(ix.parsed.type || ''));
-      // raw base-unit amount as a string integer: `amount` on burn, `tokenAmount.amount` on burnChecked; compared as BigInt, never as a float
-      const rawAmount = (ix) => { const i = ix.parsed.info || {}; const a = i.amount != null ? i.amount : i.tokenAmount && i.tokenAmount.amount; return typeof a === 'string' && /^\d+$/.test(a) ? BigInt(a) : 0n; };
-      const burn = burns.find((ix) => rawAmount(ix) > 0n);
-      if (needBurn && !burn) return { value: sig, ok: false, why: burns.length ? 'token burn of zero in this transaction' : 'no token burn in this transaction' };
-      const k0 = tx.transaction.message.accountKeys[0];
-      const info = burn ? burn.parsed.info : null;
-      const amt = info ? ((info.tokenAmount && info.tokenAmount.uiAmountString) || info.amount || (info.tokenAmount && info.tokenAmount.amount) || '') : '';
-      return {
-        value: sig,
-        ok: true,
-        // lpLock: only that the transaction exists and succeeded; what it locked, and for which token, is not read
-        ...(needBurn ? {} : { existsOnly: true }),
-        why: burn && needBurn ? `burned ${amt} of ${shortKey(info.mint || info.account || '')}` : 'transaction exists; what it locked is not checked',
-        byCreator: (k0 && (k0.pubkey || k0)) === dev,
-        at: tx.blockTime ? new Date(tx.blockTime * 1000) : null,
-      };
+      const keys = (tx.transaction.message.accountKeys || []).map((k) => (k && k.pubkey) || k);
+      const seen = { value: sig, byCreator: keys[0] === dev, at: tx.blockTime ? new Date(tx.blockTime * 1000) : null };
+      const yes = (why, forToken) => ({ ...seen, ok: true, ...(forToken ? { forToken: true } : {}), why });
+      const no = (why) => ({ ...seen, ok: false, why });
+      if (isBurn) {
+        const burns = ixs.filter((ix) => (ix.program === 'spl-token' || ix.program === 'spl-token-2022') && ix.parsed && /^burn/.test(ix.parsed.type || ''));
+        // raw base-unit amount as a string integer: `amount` on burn, `tokenAmount.amount` on burnChecked; compared as BigInt, never as a float
+        const rawAmount = (ix) => { const i = ix.parsed.info || {}; const a = i.amount != null ? i.amount : i.tokenAmount && i.tokenAmount.amount; return typeof a === 'string' && /^\d+$/.test(a) ? BigInt(a) : 0n; };
+        const live = burns.filter((ix) => rawAmount(ix) > 0n);
+        if (!live.length) return no(burns.length ? 'token burn of zero in this transaction' : 'no token burn in this transaction');
+        const amt = (ix) => { const i = ix.parsed.info; return (i.tokenAmount && i.tokenAmount.uiAmountString) || i.amount || (i.tokenAmount && i.tokenAmount.amount) || ''; };
+        const burned = (ix) => ix.parsed.info.mint || null;
+        if (mint && live.every((ix) => burned(ix) === mint)) return no('burned the token itself, not an LP token');
+        let pools;
+        try { pools = await lpPools(); } catch (e) { return { value: sig, ok: null, why: 'rpc: ' + (e.message || e) }; }
+        for (const ix of live) {
+          const p = pools && pools.find((q) => q.lpMint === burned(ix));
+          if (p) return yes(`burned ${amt(ix)} LP of this token's ${p.name} pool ${shortKey(p.pool)}`, true);
+        }
+        const first = live.find((ix) => burned(ix) !== mint) || live[0];
+        if (!pools) return yes(`burned ${amt(first)} of ${shortKey(burned(first) || first.parsed.info.account || '')}; which pool that token belongs to is not checked`);
+        if (!pools.length) return yes(`burned ${amt(first)} of ${shortKey(burned(first) || '')}; no pool with an LP token is listed for this token, so which pool is not checked`);
+        return no(`burned ${shortKey(burned(first) || '')}, which is not the LP token of any pool listed for this token`);
+      }
+      // lock: LP of this token's pool deposited into an account a known lock program controls
+      let pools;
+      try { pools = await lpPools(); } catch (e) { return { value: sig, ok: null, why: 'rpc: ' + (e.message || e) }; }
+      if (!pools) return yes('transaction exists; what it locked is not checked');
+      if (!pools.length) return yes('transaction exists; no pool with an LP token is listed for this token, so what it locked is not checked');
+      const pre = {};
+      for (const b of (tx.meta && tx.meta.preTokenBalances) || []) pre[b.accountIndex] = rawOf(b);
+      const deposits = ((tx.meta && tx.meta.postTokenBalances) || []).map((b) => ({ b, p: pools.find((q) => q.lpMint === b.mint) })).filter(({ b, p }) => p && rawOf(b) > (pre[b.accountIndex] || 0n));
+      if (!deposits.length) {
+        // a Raydium CLMM lock moves a position NFT, not LP tokens
+        if (keys.includes(RAYDIUM_LOCK) || ixs.some((ix) => ix.programId === RAYDIUM_LOCK)) return yes('Raydium lock transaction with no LP tokens of this token in it (a position lock); which pool is not checked');
+        return no("no LP token of this token's pools was deposited in this transaction");
+      }
+      const lp = ({ b, p }) => `${(b.uiTokenAmount && b.uiTokenAmount.uiAmountString) || rawOf(b) - (pre[b.accountIndex] || 0n)} LP of this token's ${p.name} pool ${shortKey(p.pool)}`;
+      const raydium = deposits.find(({ b }) => b.owner === RAYDIUM_CPMM_LOCK_AUTH);
+      if (raydium) return yes(`locked ${lp(raydium)} in Raydium Burn & Earn`, true);
+      const owners = [...new Set(deposits.map(({ b }) => b.owner).filter((o) => typeof o === 'string' && isAddress(o)))].slice(0, 20);
+      let acc;
+      try { acc = owners.length ? await rawAccounts(rpcUrl, owners) : {}; } catch (e) { return { value: sig, ok: null, why: 'rpc: ' + (e.message || e) }; }
+      for (const d of deposits) {
+        const v = acc[d.b.owner];
+        if (!v) continue;
+        if (v.owner === METEORA_DAMM1 && v.data.length === 160 && keyAt(v.data, 8) === d.p.pool) return yes(`locked ${lp(d)} in a Meteora lock escrow`, true);
+        const V = VESTING[v.owner];
+        if (V && V.fits(v.data) && keyAt(v.data, V.mint) === d.b.mint) return yes(`locked ${lp(d)} in ${V.name}`, true);
+      }
+      return yes("LP of this token's pool moved in this transaction, but not into a lock contract opendex can read");
     };
     const acctClaim = async (addr) => {
       addr = String(addr);
       if (!isAddress(addr)) return { value: addr, ok: false, why: 'not an address' };
+      let v;
       try {
-        const a = await rpc(rpcUrl, 'getAccountInfo', [addr, { encoding: 'jsonParsed' }]);
-        return a && a.value ? { value: addr, ok: true, existsOnly: true, why: 'account exists, owner ' + shortKey(a.value.owner) + '; what it holds is not checked' } : { value: addr, ok: false, why: 'account not found' };
+        v = (await rawAccounts(rpcUrl, [addr]))[addr];
       } catch (e) {
         return { value: addr, ok: null, why: 'rpc: ' + (e.message || e) };
       }
+      if (!v) return { value: addr, ok: false, why: 'account not found' };
+      const V = VESTING[v.owner];
+      if (!V || !V.fits(v.data)) return { value: addr, ok: true, why: 'account exists, owner ' + shortKey(v.owner) + '; not a vesting contract opendex can read' };
+      const held = keyAt(v.data, V.mint);
+      if (!mint) return { value: addr, ok: true, why: `${V.name} contract for ${shortKey(held)}; whether that is this token is not checked` };
+      return held === mint
+        ? { value: addr, ok: true, forToken: true, why: `${V.name} contract for this token; the amount still locked is not checked` }
+        : { value: addr, ok: false, why: `${V.name} contract for another token, ${shortKey(held)}` };
     };
     if (claims.lpBurn) out.lpBurn = await txClaim(claims.lpBurn, true);
     if (claims.lpLock) out.lpLock = await txClaim(claims.lpLock, false);
@@ -384,7 +483,7 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
   /* maxTx caps the memo transactions fetched; the signature list itself covers the last HISTORY transactions in one call,
      so ordinary trading or dust spam to the dev wallet cannot push a signed memo out of view. */
   const HISTORY = 1000;
-  async function creatorUpdate(dev, rpcUrl, maxTx = 25, mint = null) {
+  async function creatorUpdate(dev, rpcUrl, maxTx = 25, mint = null, pools = null) {
     if (!dev) return null;
     const sigs = await rpc(rpcUrl, 'getSignaturesForAddress', [dev, { limit: HISTORY }]);
     // the creator wallet signed the token creation, so it always has history; an empty answer means this RPC keeps none (publicnode does this), not that nobody signed
@@ -432,7 +531,7 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
           signer: payer, // fee payer; equals the creator wallet by construction (see the check above)
           socials: pickSocials(body),
           note: typeof body.note === 'string' ? body.note.slice(0, 280) : null,
-          claims: await verifyClaims(body.claims, dev, rpcUrl),
+          claims: await verifyClaims(body.claims, dev, rpcUrl, { mint: body.mint || mint, pools }),
           signature: s.signature,
           at: s.blockTime ? new Date(s.blockTime * 1000) : null,
         };
@@ -488,7 +587,7 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
     };
     if (card.creatorWallet && opts.creatorUpdate !== false) {
       try {
-        card.creator = await creatorUpdate(card.creatorWallet, rpcUrl, opts.maxMemoTx, mint);
+        card.creator = await creatorUpdate(card.creatorWallet, rpcUrl, opts.maxMemoTx, mint, card.dex ? card.dex.pools : null);
       } catch (e) {
         card.errors.creator = String(e.message || e);
       }
@@ -551,8 +650,6 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 
   const MEMO_MAX_BYTES = 566; // one transaction (README: whole memo under 566 bytes)
   const CLAIM_KEYS = ['lpBurn', 'lpLock', 'vesting', 'devWallets'];
-  // claims whose check proves only that a transaction or account exists, not that it concerns this token (never counted as verified)
-  const EXISTS_ONLY_CLAIMS = ['lpLock', 'vesting'];
   const memoFor = (socials, note, claims, mint) => {
     const body = {};
     socials = socials || {}; // missing socials means none
@@ -589,5 +686,5 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
     return 'website';
   }
 
-  root.OpenDex = { SHARED_AUTHORITIES, revoked, isoDay, linkLabel, isAddress, build, onChain, onChainRaw, metadataPda, jupiter, rugcheck, dexscreener, creatorUpdate, verifyClaims, feed, memoFor, DEFAULT_RPC, MEMO_PROGRAM, MEMO_PREFIX, INBOX, SOCIAL_KEYS, CLAIM_KEYS, EXISTS_ONLY_CLAIMS, MEMO_MAX_BYTES };
+  root.OpenDex = { SHARED_AUTHORITIES, revoked, isoDay, linkLabel, isAddress, build, onChain, onChainRaw, metadataPda, jupiter, rugcheck, dexscreener, creatorUpdate, verifyClaims, feed, memoFor, DEFAULT_RPC, MEMO_PROGRAM, MEMO_PREFIX, INBOX, SOCIAL_KEYS, CLAIM_KEYS, MEMO_MAX_BYTES };
 })(typeof window !== 'undefined' ? window : globalThis);

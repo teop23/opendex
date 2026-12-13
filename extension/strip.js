@@ -15,10 +15,10 @@
       ? `<span class="df-ok">on-chain socials</span> ${soc.map(([k, v]) => `<a href="${esc(v)}" target="_blank" rel="noopener nofollow">${esc(LABEL[k] || k)}</a>`).join('')}`
       : `<span class="df-bad">no socials in launch metadata</span>`);
     if (c.creator) {
-      // dev wallets are self-declared, never verified; lpLock and vesting prove only that something exists, not that it concerns this token
+      // dev wallets are self-declared, never verified; any other claim counts only when the reader tied it to this token (forToken)
       const flat = c.creator.claims ? Object.entries(c.creator.claims).flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => ({ k, ...x }))) : [];
-      const exists = flat.filter((x) => x.ok === true && OpenDex.EXISTS_ONLY_CLAIMS.includes(x.k)).length;
-      const cl = flat.filter((x) => x.ok === false || (x.ok === true && x.k !== 'devWallets' && !OpenDex.EXISTS_ONLY_CLAIMS.includes(x.k)));
+      const exists = flat.filter((x) => x.ok === true && x.k !== 'devWallets' && x.forToken !== true).length;
+      const cl = flat.filter((x) => x.ok === false || (x.ok === true && x.forToken === true));
       const failed = cl.filter((x) => x.ok === false).length;
       const existsTxt = exists ? ` <span class="df-muted">(${exists} claim${exists > 1 ? 's exist' : ' exists'}, not checked against this token)</span>` : '';
       items.push(`<span class="df-ok">creator-signed update</span> <a href="https://solscan.io/tx/${esc(c.creator.signature)}" target="_blank" rel="noopener">tx ${esc(short(c.creator.signature))}</a>` +

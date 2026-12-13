@@ -26,11 +26,27 @@ export const burnIx = (amount = '1000', type = 'burn', program = 'spl-token') =>
   program,
   parsed: { type, info: { account: addr(90), mint: addr(91), authority: addr(92), ...(type === 'burnChecked' ? { tokenAmount: { uiAmountString: amount } } : { amount }) } },
 });
-export const tx = ({ payer, ixs = [], inner = [], err = null, blockTime = 1700000000, plainKeys = false }) => ({
+export const tx = ({ payer, ixs = [], inner = [], err = null, blockTime = 1700000000, plainKeys = false, keys = [], pre = [], post = [] }) => ({
   blockTime,
-  meta: { err, innerInstructions: inner.length ? [{ index: 0, instructions: inner }] : [] },
-  transaction: { message: { accountKeys: [plainKeys ? payer : { pubkey: payer, signer: true, writable: true }], instructions: ixs } },
+  meta: { err, innerInstructions: inner.length ? [{ index: 0, instructions: inner }] : [], preTokenBalances: pre, postTokenBalances: post },
+  transaction: { message: { accountKeys: [plainKeys ? payer : { pubkey: payer, signer: true, writable: true }, ...keys.map((k) => (plainKeys ? k : { pubkey: k, signer: false, writable: true }))], instructions: ixs } },
 });
+/* a jsonParsed token balance row: token account at accountIndex holds `amount` raw units of `mint`, owned by `owner` */
+export const bal = (accountIndex, mint, owner, amount) => ({ accountIndex, mint, owner, uiTokenAmount: { amount: String(amount), uiAmountString: String(amount) } });
+/* raw account bytes: `size` zero bytes with 32-byte public keys written at the given offsets ({offset: address}) */
+export const rawAccount = (owner, size, keysAt = {}, head = []) => {
+  const data = new Uint8Array(size);
+  head.forEach((b, i) => { data[i] = b; });
+  for (const [off, a] of Object.entries(keysAt)) data.set(pubkeyBytes(a), Number(off));
+  return { owner, data };
+};
+const pubkeyBytes = (s) => {
+  let n = 0n;
+  for (const c of s) n = n * 58n + BigInt(B58.indexOf(c));
+  const out = new Uint8Array(32);
+  for (let i = 31; i >= 0; i--) { out[i] = Number(n & 255n); n >>= 8n; }
+  return out;
+};
 export const memoText = (body) => OpenDex.MEMO_PREFIX + JSON.stringify(body);
 export const memoTx = (payer, body, extra = {}) => tx({ payer, ixs: [memoIx(typeof body === 'string' ? body : memoText(body))], ...extra });
 
@@ -41,7 +57,7 @@ export const mintAccount = (owner = TOKEN_LEGACY, info = {}) => ({
 
 const res = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
 
-/* state: { sigs:{addr:[{signature,err,memo,blockTime}]}, txs:{sig:tx|null}, accounts:{addr:value|null},
+/* state: { sigs:{addr:[{signature,err,memo,blockTime}]}, txs:{sig:tx|null}, accounts:{addr:value|null}, raw:{addr:rawAccount}, multiError:message,
             txErrors:{sig:message}, sigErrors:{addr:message} (getSignaturesForAddress errors), accountErrors:{addr:message}, rpcStatus:number, das:fn,
             failPaths:[path] (rpc.test paths that answer 503), noHistoryPaths:[path] (paths with empty signature lists),
             firstBlock:number (getFirstAvailableBlock, default 0 = archive), firstBlockError:message, slot:number (getSlot),
@@ -88,6 +104,14 @@ export function installFake(state = {}) {
         if ((state.accountErrors || {})[params[0]]) return fail(state.accountErrors[params[0]]);
         const a = (state.accounts || {})[params[0]];
         return ok({ value: a === undefined ? null : a });
+      }
+      // raw accounts (base64), from state.raw: {addr: rawAccount(...)}; state.multiError fails the whole call
+      if (method === 'getMultipleAccounts') {
+        if (state.multiError) return fail(state.multiError);
+        return ok({ value: params[0].map((a) => {
+          const r = (state.raw || {})[a];
+          return r ? { owner: r.owner, data: [Buffer.from(r.data).toString('base64'), 'base64'], lamports: 1, executable: false } : null;
+        }) });
       }
       if (method === 'getAsset') return state.das ? ok(state.das(params)) : fail('Method not found');
       // ledger reach: an archive RPC answers 0 (mainnet-beta does); a pruning one answers a recent slot (publicnode does)

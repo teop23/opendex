@@ -7,7 +7,6 @@ export const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const FRESH_MS = 10 * 60 * 1000; // serve from cache for 10 minutes
 const KEEP_S = 7 * 24 * 3600; // keep stale copies a week as a fallback
 const FEED_MAX = 60;
-const EXISTS_ONLY = OpenDex.EXISTS_ONLY_CLAIMS;
 
 /* Strip anything that could carry a secret before a card is cached or served: the RPC URL holds the API key. */
 const noUrl = (s) => String(s).replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
@@ -31,9 +30,9 @@ export function verdict(card) {
   if (!cr && !card.creatorWallet) return { key: 'unknown', text: 'NO SIGNED LINKS', detail: 'no creator wallet is known, so no link can be verified' };
   if (!cr) return { key: 'none', text: 'NO SIGNED LINKS', detail: 'creator has not published an opendex memo' };
   // dev wallets are self-declared (ok:true only means the string is an address), so they never count as verified
-  // lpLock and vesting only prove a transaction or account exists, not that it concerns this token (review finding 11):
-  // a missing one still fails, but a present one is never counted as verified. Keyed by claim kind, so cached cards agree.
-  const flat = Object.entries(cr.claims || {}).flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => ({ ...x, self: k === 'devWallets', existsOnly: EXISTS_ONLY.includes(k) })));
+  // a claim counts as verified only when the reader tied it to this token (forToken); one that only proves a transaction
+  // or account exists is "exists" (review finding 11). Cards cached before forToken existed carry none, so they read as "exists".
+  const flat = Object.entries(cr.claims || {}).flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => ({ ...x, self: k === 'devWallets', existsOnly: k !== 'devWallets' && x.forToken !== true })));
   const failed = flat.filter((x) => x.ok === false).length;
   const verified = flat.filter((x) => x.ok === true && !x.self && !x.existsOnly).length;
   const exists = flat.filter((x) => x.ok === true && x.existsOnly).length;

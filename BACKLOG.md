@@ -1,7 +1,7 @@
 # BACKLOG: opendex
 
-- Tie claims to this token (review finding 11, option 1, operator chose "2 now, 1 later" on 2026-12-13): lpBurn must burn this pool's LP mint (today any mint passes), lpLock must leave a known lock program owning this token's LP account, vesting must hold this mint. Then such claims count as verified again. Needs lock and vesting program ids researched. ~half a day.
-
+- LP burn and lock amounts are not compared with the LP supply, so a dust burn of the right LP reads verified (live: a 111751-raw-unit burn of a Fartcoin v4 LP passed). Needs the LP mint supply at burn time; current supply plus the burned amount is only an estimate.
+- Lock programs not read (show "exists"): Raydium CLMM position locks, Streamflow LP locks, UNCX, Team Finance; Meteora DAMM v2. No real Raydium CPMM lockCpLiquidity transaction was found to test against (research/claims-programs.md).
 
 - Untested: web/index.html post-publish logic (fromEdge(mint, true) asks /api/card/<mint>?fresh=1 with cache no-store; "does not show it yet" when __card.creator.signature differs). Needs the page logic moved into a module node can import.
 
