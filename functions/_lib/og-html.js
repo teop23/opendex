@@ -16,7 +16,7 @@ export function ogMarkup(s, img, mint) {
     : s.verdict === 'unchecked' ? 'the creator wallet history could not be read; signed links not checked'
     : s.verdict === 'unknown' ? 'no creator wallet is known, so no link can be verified'
     : s.verdict === 'verified' ? 'creator wallet published links and claims that check out on-chain'
-    : s.verdict === 'signed' ? 'the deployer wallet signed its links; nothing else is vouched for'
+    : s.verdict === 'signed' ? 'the deployer wallet signed its links; no on-chain claim is verified'
     : 'no opendex memo from the creator wallet';
   const chips = [
     s.mintRevoked === null ? null : chip('mint', s.mintRevoked ? 'revoked' : 'LIVE', s.mintRevoked ? C.acc : C.bad),

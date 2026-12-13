@@ -7,6 +7,7 @@ export const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const FRESH_MS = 10 * 60 * 1000; // serve from cache for 10 minutes
 const KEEP_S = 7 * 24 * 3600; // keep stale copies a week as a fallback
 const FEED_MAX = 60;
+const EXISTS_ONLY = OpenDex.EXISTS_ONLY_CLAIMS;
 
 /* Strip anything that could carry a secret before a card is cached or served: the RPC URL holds the API key. */
 const noUrl = (s) => String(s).replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
@@ -30,12 +31,17 @@ export function verdict(card) {
   if (!cr && !card.creatorWallet) return { key: 'unknown', text: 'NO SIGNED LINKS', detail: 'no creator wallet is known, so no link can be verified' };
   if (!cr) return { key: 'none', text: 'NO SIGNED LINKS', detail: 'creator has not published an opendex memo' };
   // dev wallets are self-declared (ok:true only means the string is an address), so they never count as verified
-  const flat = Object.entries(cr.claims || {}).flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => ({ ...x, self: k === 'devWallets' })));
-  const checked = flat.filter((x) => x.ok === false || (x.ok === true && !x.self));
-  const failed = checked.filter((x) => x.ok === false).length;
+  // lpLock and vesting only prove a transaction or account exists, not that it concerns this token (review finding 11):
+  // a missing one still fails, but a present one is never counted as verified. Keyed by claim kind, so cached cards agree.
+  const flat = Object.entries(cr.claims || {}).flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => ({ ...x, self: k === 'devWallets', existsOnly: EXISTS_ONLY.includes(k) })));
+  const failed = flat.filter((x) => x.ok === false).length;
+  const verified = flat.filter((x) => x.ok === true && !x.self && !x.existsOnly).length;
+  const exists = flat.filter((x) => x.ok === true && x.existsOnly).length;
   const open = flat.filter((x) => x.ok === null).length; // lookup failed: neither verified nor failed
-  if (failed) return { key: 'failed', text: 'CLAIM FAILED', detail: `${failed} of ${checked.length} on-chain claims do not check out` };
-  if (checked.length) return { key: 'verified', text: 'CREATOR SIGNED', detail: `${checked.length}/${checked.length} claims verified on-chain${open ? `, ${open} could not be checked` : ''}` };
+  if (failed) return { key: 'failed', text: 'CLAIM FAILED', detail: `${failed} of ${failed + verified + exists} on-chain claims do not check out` };
+  const tail = (exists ? `; ${exists} more exist${exists > 1 ? '' : 's'}, not checked against this token` : '') + (open ? `, ${open} could not be checked` : '');
+  if (verified) return { key: 'verified', text: 'CREATOR SIGNED', detail: `${verified}/${verified} claims verified on-chain${tail}` };
+  if (exists) return { key: 'signed', text: 'CREATOR SIGNED', detail: `${exists} claim${exists > 1 ? 's point' : ' points'} to ${exists > 1 ? 'things that exist' : 'something that exists'}; whether ${exists > 1 ? 'they concern' : 'it concerns'} this token is not checked${open ? `, ${open} could not be checked` : ''}` };
   if (open) return { key: 'signed', text: 'CREATOR SIGNED', detail: `${open} on-chain claim${open > 1 ? 's' : ''} could not be checked` };
   return { key: 'signed', text: 'CREATOR SIGNED', detail: 'links only, no on-chain claims' };
 }

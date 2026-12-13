@@ -368,6 +368,20 @@ describe('functions/_lib/card.js: verdict', () => {
     assert.equal(verdict({ creator: { claims: { lpBurn: claim(null) } } }).detail, '1 on-chain claim could not be checked');
     assert.equal(verdict({ creator: { claims: { lpBurn: claim(true), lpLock: claim(null) } } }).detail, '1/1 claims verified on-chain, 1 could not be checked');
   });
+  it('lpLock and vesting only prove something exists: alone they never read "verified on-chain" (review finding 11)', () => {
+    const v = verdict({ creator: { claims: { lpLock: claim(true), vesting: claim(true) } } });
+    assert.equal(v.key, 'signed');
+    assert.equal(v.detail, '2 claims point to things that exist; whether they concern this token is not checked');
+    assert.doesNotMatch(v.detail, /verified/);
+  });
+  it('next to a verified burn, lpLock is named as existing, not counted as verified', () => {
+    const v = verdict({ creator: { claims: { lpBurn: claim(true), lpLock: claim(true) } } });
+    assert.equal(v.key, 'verified');
+    assert.equal(v.detail, '1/1 claims verified on-chain; 1 more exists, not checked against this token');
+  });
+  it('an lpLock transaction that does not exist still fails the verdict', () => {
+    assert.equal(verdict({ creator: { claims: { lpLock: claim(false) } } }).key, 'failed');
+  });
   it('all checked claims passing gives verified', () => {
     assert.equal(verdict({ creator: { claims: { lpBurn: claim(true), lpLock: claim(true) } } }).key, 'verified');
   });

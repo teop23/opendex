@@ -114,7 +114,7 @@ opendex:v1:{"mint":"9BB6...pump","twitter":"https://x.com/...","telegram":"https
 - Untested on mainnet: wallet signing from this page and claim verification against a real memo. Positive memo detection is checked against $NAMEPAD's live memo.
 - Jupiter's `dev` field is the creator source for pump.fun tokens. If Jupiter has not indexed the token, the update authority is used, which is null for pump.fun mints, so no creator channel is shown.
 - An `lpBurn` claim proves that the transaction holds an SPL token burn of a positive amount. It does not check which mint was burned, so a burn of any token passes.
-- An `lpLock` claim proves only that the transaction exists and succeeded. It does not check that it locked anything, or what.
+- An `lpLock` claim proves only that the transaction exists and succeeded. It does not check that it locked anything, or what. A `vesting` claim proves only that the account exists. Both are shown as "exists" and never counted as verified; a missing transaction or account still fails the claim.
 - Memos are v1. Solana Attestation Service is the likely v2 home; the `opendex:v1:` prefix lets readers migrate.
 
 ## Verified on
