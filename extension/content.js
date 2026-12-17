@@ -4,9 +4,7 @@
   const ROOT_ID = 'opendex-strip';
   let current = null;
 
-  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const short = (a) => (a ? a.slice(0, 4) + '…' + a.slice(-4) : '');
-  const LABEL = { twitter: 'X', telegram: 'Telegram', website: 'Website', discord: 'Discord', github: 'GitHub' };
+  const { stripItems, esc, short } = OpenDexStrip; // extension/strip.js
 
   const getRpc = () =>
     new Promise((res) => {
@@ -52,28 +50,7 @@
   }
 
   function render(el, c) {
-    const ch = c.chain, j = c.jup, r = c.rug, d = c.dex;
-    const soc = Object.entries(c.socials || {});
-    const items = [];
-    items.push(soc.length
-      ? `<span class="df-ok">on-chain socials</span> ${soc.map(([k, v]) => `<a href="${esc(v)}" target="_blank" rel="noopener nofollow">${esc(LABEL[k] || k)}</a>`).join('')}`
-      : `<span class="df-bad">no socials in launch metadata</span>`);
-    if (c.creator) {
-      const cl = c.creator.claims ? Object.entries(c.creator.claims).flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => ({ k, ...x }))).filter((x) => x.ok === false || (x.ok === true && x.k !== 'devWallets')) : []; // dev wallets are self-declared, never verified
-      const failed = cl.filter((x) => x.ok === false).length;
-      items.push(`<span class="df-ok">creator-signed update</span> <a href="https://solscan.io/tx/${esc(c.creator.signature)}" target="_blank" rel="noopener">tx ${esc(short(c.creator.signature))}</a>` +
-        (cl.length ? ` · claims ${cl.length - failed}/${cl.length} verified` + (failed ? ` <span class="df-bad">(${failed} FAILED: skip)</span>` : '') : ' <span class="df-muted">(links only, no on-chain claims)</span>'));
-    } else if (c.creatorWallet && c.errors && c.errors.creator) {
-      // history unreadable is not the same as "nobody signed"
-      items.push('<span class="df-muted">signed links not checked: the deployer wallet history could not be read</span>');
-    }
-    if (j) {
-      items.push(`${j.verified ? '<span class="df-ok">Jupiter verified</span>' : '<span class="df-muted">not Jupiter verified</span>'} · organic ${j.organicScore == null ? '—' : Math.round(j.organicScore)} · holders ${j.holders ?? '—'} · dev mints ${j.audit && j.audit.devMints != null ? j.audit.devMints : '—'}`);
-      const ok = j.audit && j.audit.mintAuthorityDisabled && j.audit.freezeAuthorityDisabled;
-      items.push(ok ? '<span class="df-ok">mint &amp; freeze revoked</span>' : '<span class="df-bad">mint or freeze authority live</span>');
-    }
-    if (r) items.push(`rugcheck ${r.score ?? '—'}/100 · ${j && j.onCurve ? 'on ' + esc(j.launchpad) + ' curve, no LP yet' : 'LP locked ' + (r.lpLockedPct == null ? '—' : r.lpLockedPct.toFixed(0) + '%')}${r.risks.length ? ' · ' + esc(r.risks.map((x) => x.name).join(', ')) : ''}`);
-    if (d) items.push(d.paid ? `<span class="df-muted">Dexscreener receipt: $299 paid ${c.dex.paidAt ? c.dex.paidAt.toISOString().slice(0, 10) : ''}</span>` : `<span class="df-muted">Dexscreener receipt: none (links above are the same ones it would show after payment)</span>`);
+    const items = stripItems(c);
     el.innerHTML = `
       <div class="df-head"><b>opendex</b><span class="df-mono">${esc(short(c.mint))}</span><button type="button" class="df-x" aria-label="close">×</button></div>
       <ul>${items.map((x) => `<li>${x}</li>`).join('')}</ul>`;

@@ -28,7 +28,7 @@ export async function onRequestGet({ params, env, request, waitUntil }) {
       s.holders == null ? null : `${s.holders.toLocaleString('en-US')} holders`,
       s.launchLinks.length ? `launch links: ${s.launchLinks.join(', ')}` : 'no launch links',
       s.signedLinks.length ? `creator-signed: ${s.signedLinks.join(', ')}` : null,
-      s.paid ? `Dexscreener receipt ${String(s.paidAt).slice(0, 10)}` : 'no Dexscreener receipt',
+      s.paid ? `Dexscreener receipt ${String(s.paidAt).slice(0, 10)}` : s.paid === false ? 'no Dexscreener receipt' : null,
     ].filter(Boolean);
     desc = facts.join(' · ') + '. Not a safety score.';
   } catch (e) {
@@ -54,7 +54,7 @@ export async function onRequestGet({ params, env, request, waitUntil }) {
     `<meta name="twitter:description" content="${esc(desc)}">`,
     `<meta name="twitter:image" content="${notToken ? origin + '/og.png' : origin + '/og/' + mint + '.png'}">`,
   ].join('\n');
-  html = html.replace(/<!--og-->[\s\S]*?<!--\/og-->/, tags);
+  html = html.replace(/<!--og-->[\s\S]*?<!--\/og-->/, () => tags); // a function: token names may hold $' or $`, which a replacement string would expand
 
   return new Response(html, {
     status: notToken ? 404 : 200,
