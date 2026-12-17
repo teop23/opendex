@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "opendex: on-chain socials on Dexscreener",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Shows a Solana token's on-chain socials, Jupiter verification and Rugcheck summary on dexscreener.com token pages, whether or not anyone paid for Enhanced Token Info.",
   "permissions": ["storage"],
   "host_permissions": [
@@ -20,7 +20,7 @@
   "content_scripts": [
     {
       "matches": ["https://dexscreener.com/solana/*"],
-      "js": ["opendex-core.js", "content.js"],
+      "js": ["opendex-core.js", "strip.js", "content.js"],
       "css": ["content.css"],
       "run_at": "document_idle"
     }

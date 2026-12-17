@@ -23,7 +23,7 @@ Everything runs in the visitor's browser against public endpoints. No backend, n
 | Path | What |
 | --- | --- |
 | `web/index.html` | The page. One static file. Paste a mint, get the card. Share links are `/t/<mint>` (or `#<mint>` when served without the functions). Hosts the creator "publish a link update" form, the inbox feed and the "recently checked" list. |
-| `functions/` | Cloudflare Pages Functions, optional. `/api/card/<mint>` builds the card at the edge with the same core and caches it in KV for 10 minutes; `/t/<mint>` serves the page with per-token `og:` / `twitter:` tags; `/og/<mint>.png` renders the 1200x630 preview card; `/api/feed` lists the last 60 checked tokens. `wrangler.toml` holds the KV binding and the RPC list. |
+| `functions/` | Cloudflare Pages Functions, optional. `/api/card/<mint>` builds the card at the edge with the same core and caches it in KV for 10 minutes; `/t/<mint>` serves the page with per-token `og:` / `twitter:` tags; `/og/<mint>.png` renders the 1200x630 preview card; `/api/feed` lists the last 60 checked tokens; `/api/updates` lists the last 20 creator updates from the inbox, cached for 2 minutes (free public RPCs keep no inbox history, so the page asks this first). `wrangler.toml` holds the KV binding; the RPC list is the Pages secret `RPC_URLS`, comma-separated, tried in order until a card is complete. |
 | `web/opendex-core.js` | The library. `OpenDex.build(mint)`, `OpenDex.feed()`, `OpenDex.verifyClaims()`, `OpenDex.memoFor()`. Vanilla JS, no dependencies, parses Token-2022 and Metaplex metadata itself. |
 | `extension/` | Chrome MV3 content script. On any `dexscreener.com/solana/...` page it mounts a strip with the on-chain socials, Jupiter and Rugcheck facts and the receipt line. Works on unpaid tokens where Dexscreener hides the links. `extension/opendex-core.js` is a copy of the web one. |
 | `tracker/` | Two stdlib-only Python scripts. `sample_paid.py` snapshots every new paid profile with price and liquidity at the moment it goes live; `followup.py` re-checks at 1 / 3 / 7 days. Purpose: produce the number that shows "DEX paid" predicts nothing. |
@@ -79,9 +79,9 @@ node scripts/sync-core.mjs --check
 
 No install and no network: node's built-in test runner against a fake RPC and a fake `fetch` (`tests/fixtures/fake-chain.mjs`) that return hand-built jsonParsed answers. `npm test` runs `node --test "tests/*.test.mjs"`; the quoted glob is needed because `node --test tests/` fails on Node 24.
 
-Covered: memo building, link cleaning and labelling, the creator-signed rule (fee payer, mint, malformed JSON, failed transactions, newest wins), claim checks (burn, lock, vesting, dev wallets, malformed input, RPC errors give "unknown"), the inbox feed verdicts, `functions/_lib/card.js` (no RPC URL or key in a card), and that `extension/opendex-core.js` is a byte copy of `web/opendex-core.js`.
+Covered: memo building, link cleaning and labelling, the creator-signed rule (fee payer, mint, malformed JSON, failed transactions, newest wins), claim checks (burn, lock, vesting, dev wallets, malformed input, RPC errors give "unknown"), history that cannot prove "nobody signed" (empty, pruned, unreadable or capped gives NOT CHECKED), the inbox feed verdicts, `functions/_lib/card.js` (no RPC URL or key in a card), the `/api/card`, `/api/updates`, `/api/feed`, `/t/` and `/og/` handlers, the OG markup and the extension strip fed a JSON card as the edge serves it, and that `extension/opendex-core.js` is a byte copy of `web/opendex-core.js`.
 
-Tests marked `todo` describe the right behaviour for a known gap and do not fail the run. Not covered: a real mainnet memo, wallet signing, the page itself, the extension, the live APIs. After changing the core, run `node scripts/sync-core.mjs` to copy it to the extension.
+Tests marked `todo` describe the right behaviour for a known gap and do not fail the run. Not covered: wallet signing, the page's own script, the live APIs. After changing the core, run `node scripts/sync-core.mjs` to copy it to the extension.
 
 ## The memo format (v1)
 
@@ -90,7 +90,7 @@ pump.fun metadata is immutable, so a creator whose X or Telegram changed has no 
 1. Send a transaction whose fee payer is the creator wallet: the token deployer as reported by Jupiter's `dev` field, or the Metaplex update authority for legacy mints.
 2. Include one SPL Memo instruction (program `MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`). Memo text: `opendex:v1:` followed by a JSON object with `mint` and any of `twitter`, `telegram`, `website`, `discord`, `github`, `note` (280 chars max) and an optional `claims` object. Whole memo under 566 bytes.
 3. Include a System transfer of 0 lamports to the inbox `FGzq3zKAY18ifGNsKmHdbPo262FSQtnGoDdy8HRQpYSj`. It is `sha256("opendex:inbox:v1:2")` interpreted as a public key, off the ed25519 curve, so no private key exists for it. `getSignaturesForAddress(inbox)` is the global feed.
-4. `claims` is the part that carries information: `lpBurn` (tx signature; must contain an SPL token burn), `lpLock` (tx signature; must be confirmed), `vesting` (account; must exist), `devWallets` (array; self-declared). Links are self-reported and must be labelled as such by readers.
+4. `claims` is the part that carries information: `lpBurn` (tx signature; must burn the LP token of a pool of this mint), `lpLock` (tx signature; must deposit that LP token into a lock contract), `vesting` (account; a vesting contract for this mint), `devWallets` (array; self-declared). Links are self-reported and must be labelled as such by readers.
 5. Readers scan the creator wallet's recent transactions and take the newest memo whose fee payer is the creator. Memos from any other wallet are ignored.
 
 Example memo text:
@@ -110,11 +110,14 @@ opendex:v1:{"mint":"9BB6...pump","twitter":"https://x.com/...","telegram":"https
 ## Limits
 
 - Not a safety rating. A token with real links, burned LP and a verified creator can still go to zero.
-- Public RPC is rate-limited per visitor. The memo scan reads up to 25 (page) / 15 (extension) recent transactions of the creator wallet. Heavy use wants a free Helius key in the RPC field.
-- Untested on mainnet: wallet signing, positive memo detection and claim verification against a real memo. No `opendex:v1` memo exists yet. Memo building, the fee-payer check and the scan itself run without errors.
+- Public RPC is rate-limited per visitor, and the default one keeps only about the last day of a wallet's history, so without the opendex.info edge or your own RPC most signed links read NOT CHECKED. The memo scan lists the creator wallet's last 1000 transactions and fetches only those whose memo names this mint, up to 25 (page) / 15 (extension); more than that, or older history, reads NOT CHECKED rather than "nobody signed". Heavy use wants a free Helius key in the RPC field.
+- Untested on mainnet: wallet signing from this page and claim verification against a real memo. Positive memo detection is checked against $NAMEPAD's live memo.
 - Jupiter's `dev` field is the creator source for pump.fun tokens. If Jupiter has not indexed the token, the update authority is used, which is null for pump.fun mints, so no creator channel is shown.
-- An `lpBurn` claim proves that the transaction holds an SPL token burn of a positive amount. It does not check which mint was burned, so a burn of any token passes.
-- An `lpLock` claim proves only that the transaction exists and succeeded. It does not check that it locked anything, or what.
+- Claims are tied to the token by reading pool and lock accounts on chain. Dexscreener's pair list names the candidate pools; each is read and kept only when its program is a known pool program (Raydium AMM v4, Raydium CPMM, PumpSwap, Meteora DAMM v1) and it trades this mint. Offsets and program ids: `research/claims-programs.md`.
+- An `lpBurn` claim is verified when the transaction burns the LP token of one of those pools. A burn of the token itself, or of an LP token that belongs to none of them, fails. The amount is not compared with the LP supply, so a tiny burn passes, and a burn sent by someone other than the creator is marked as such.
+- An `lpLock` claim is verified when the transaction deposits that LP token into Raydium Burn & Earn (CPMM), a Meteora DAMM v1 lock escrow for that pool, or a Jupiter Lock escrow. LP moved anywhere else shows as "exists"; a transaction with no LP of this token fails. Raydium CLMM position locks, Streamflow locks and other lock programs are not read and show as "exists".
+- A `vesting` claim is verified when the account is a Jupiter Lock, Streamflow or Bonfida vesting contract for this mint, and fails when it is one for another mint. The amount still locked is not checked. Any other account shows as "exists".
+- When the pair list or the pools cannot be read, or the token has no pool with an LP token, a burn or lock that exists shows as "exists", never as verified or failed. Cards cached before this check read as "exists" until they are rebuilt.
 - Memos are v1. Solana Attestation Service is the likely v2 home; the `opendex:v1:` prefix lets readers migrate.
 
 ## Verified on

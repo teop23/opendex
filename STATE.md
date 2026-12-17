@@ -18,15 +18,17 @@ Autowork: off
 
 ## Decisions and why
 - 2026-12-10: empty creator-wallet history now throws; card, page, OG image and extension show NOT CHECKED, never NO SIGNED LINKS. Extension asks https://opendex.info/api/card first, builds locally only when the edge fails or a custom RPC is set (manifest gained that host permission). Why: publicnode returns empty history for every wallet, so NAMEPAD (signed) showed "nobody signed" off-edge. Revert: `git revert acd821d`, push.
-- 2026-12-10: page hides an unknown market cap; extension says "on curve, no LP yet" instead of rugcheck's LP locked % on bonding-curve tokens. Revert: `git revert 53c8f69`.
-- 2026-12-10: feed mints and claim-form wallets must decode to 32 bytes (isAddress, exported); sign check counts bytes. Why: a fake 44-char string passed. Revert: `git revert 5fb8cc0`.
+- 2026-12-17: operator said "go with rec": fix/api-review merged into main as 38d97a1 (--no-ff) and pushed. Revert: `git revert -m 1 38d97a1`, push.
+- 2026-12-11 (merged 2026-12-17): fix/feed-history: empty inbox list is "Not checked". fix/api-review on top: getCard tries every RPC until complete, keeps complete stale over incomplete fresh; new /api/updates (keyed RPC, 2 min KV). Findings 1-15 of docs/review-2026-12-11.md fixed, test first; 11 (operator, 2026-12-13: "2 now, 1 later"), both parts: a claim counts as verified only with forToken, set when the burn/lock/vesting is read and concerns this mint (pools from Dexscreener pair list, each read on chain, known programs only; research/claims-programs.md); anything else that exists reads "exists"; cards cached without forToken read "exists". Then: pruning RPC (getFirstAvailableBlock under ~230 days) with no memo, memo cap hit, or a newer creator tx unreadable is NOT CHECKED; a partial inbox read keeps the fuller cached copy; memo txs whose listed text lacks this mint are skipped unfetched. Why: review file, and publicnode pruning (Facts). 
 - 2026-12-10: impeccable cramped-padding muted for web/index.html (.impeccable/config.json, uncommitted): false positive, .fields children have 9px top padding.
 
 ## Facts
-- The extension is not on any store; users install it unpacked from extension/ (README). Version 0.2.0 from 2026-12-10.
+- The extension is not on any store; users install it unpacked from extension/ (README). 0.2.1 on main (2026-12-17) loads extension/strip.js; an unpacked 0.2.0 install needs a reload.
 - Live site: opendex.info (Cloudflare Pages project `opendex`, git-connected to main). main = acd821d, live and probed 2026-12-10: /api/card, /api/feed, /og, /t all 200; NAMEPAD CREATOR SIGNED, Fartcoin NO SIGNED LINKS.
-- publicnode (DEFAULT_RPC) returns an empty getSignaturesForAddress for every wallet; mainnet-beta 403s browser origins. Wallet history needs the edge (keyed RPC) or a user RPC.
-- Tests: `npm test` (Node 24 needs the quoted glob). 161 tests, 161 pass on main.
+- publicnode (DEFAULT_RPC) keeps only recent wallet history (2026-12-11, 10 deployers vs mainnet-beta): Fartcoin deployer 12 vs 1000+, one 1 of 10 memos, NAMEPAD 0 vs 19. getFirstAvailableBlock: publicnode ~600k slots back, mainnet-beta 0. mainnet-beta 403s browser origins. Wallet history needs the edge (keyed RPC) or a user RPC.
+- Tests: `npm test` (Node 24 needs the quoted glob). 272 of 272 pass on main.
+- Dexscreener orders/v1 answers 200 {"orders":[],"boosts":[]} for a token with no orders (probed 2026-12-11), so a failed call is an outage.
+- PowerShell 5.1 Get-Content/Set-Content without -Encoding mangles UTF-8: edit files with the Edit tool.
 - Local check without wrangler: launch config `static` (python http.server 8795 on web/). /api/* 404 there; the page falls back to reading the chain itself.
 - Bash multi-line commands and heredocs hang under the rtk hook here; use PowerShell or Write. PowerShell 5.1 mangles quotes in `git commit -m`; use `git commit -F <file>`.
 - Wrangler OAuth token expires; `npx wrangler whoami` can hang. Probe deploys by curling opendex.info instead.
@@ -35,7 +37,7 @@ Autowork: off
 Nothing (probed: no listener on 8795/8796).
 
 ## Next
-1. Recent feed off-edge: tell "inbox empty" from "RPC keeps no history" (the inbox has at least the NAMEPAD memo, so an empty list off-edge is wrong). Done-check: test plus page shows "not checked" for the feed off-edge.
+1. After the 2026-12-17 push of main (38d97a1): probe opendex.info/api/updates for a non-empty list with NAMEPAD, and /api/card for an unsigned token with short creator history: must read nobody signed, not NOT CHECKED (proves the keyed RPC answers getFirstAvailableBlock with an archive reach).
 
 ## Waiting on you
 Nothing.
