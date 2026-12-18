@@ -7,3 +7,12 @@ Thumbs.db
 node_modules/
 RPC.local
 *.local
+
+# private working notes, never in the repo
+/STATE.md
+/STATUS.md
+/WAITING.md
+/BACKLOG.md
+/DECISIONS.md
+/docs/
+/.impeccable/
