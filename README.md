@@ -3,7 +3,7 @@
 **Who signed, not who paid.** A free, serverless replacement for the "DEX paid" badge on Solana.
 
 Live page: **https://opendex.info/** (paste a mint, or open `/#<mint>`).
-The argument: [OPENDEX.md](OPENDEX.md). The research behind it: [research/FINDINGS.md](research/FINDINGS.md).
+The argument: [OPENDEX.md](OPENDEX.md).
 
 ## The problem in one paragraph
 
@@ -27,9 +27,7 @@ Everything runs in the visitor's browser against public endpoints. No backend, n
 | `web/opendex-core.js` | The library. `OpenDex.build(mint)`, `OpenDex.feed()`, `OpenDex.verifyClaims()`, `OpenDex.memoFor()`. Vanilla JS, no dependencies, parses Token-2022 and Metaplex metadata itself. |
 | `extension/` | Chrome MV3 content script. On any `dexscreener.com/solana/...` page it mounts a strip with the on-chain socials, Jupiter and Rugcheck facts and the receipt line. Works on unpaid tokens where Dexscreener hides the links. `extension/opendex-core.js` is a copy of the web one. |
 | `tracker/` | Two stdlib-only Python scripts. `sample_paid.py` snapshots every new paid profile with price and liquidity at the moment it goes live; `followup.py` re-checks at 1 / 3 / 7 days. Purpose: produce the number that shows "DEX paid" predicts nothing. |
-| `research/` | `FINDINGS.md`: everything checked live, with sources and dates. `domains.md`: domain availability. `test_core.mjs`: smoke test for the core against a real mint. |
 | `article/` | Diagrams for the manifesto (`article/src/` are the HTML sources, rendered with headless Chrome at 1600 px). `build_manifesto.py` renders `OPENDEX.md` into `web/manifesto.html`. |
-| `PROPOSAL.md` | Design notes, alternatives considered, why memos and not a program. |
 
 ## Run it
 
@@ -51,12 +49,6 @@ The Pages project is connected to this GitHub repository: every push to `main` b
 Public Solana RPCs rate-limit Cloudflare's shared egress IPs, so edge builds often come back partial; the page then rebuilds the card in the browser and nothing is cached. To make the edge reliable, set a keyed RPC as a Pages secret: `npx wrangler pages secret put RPC_URLS --project-name opendex` (comma-separated list, tried in order).
 
 Extension: `chrome://extensions`, Developer mode, Load unpacked, pick `extension/`. Open a Dexscreener Solana token page. The options page takes an optional RPC URL.
-
-Core smoke test:
-
-```bash
-node research/test_core.mjs 9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump
-```
 
 Trackers:
 
@@ -113,7 +105,7 @@ opendex:v1:{"mint":"9BB6...pump","twitter":"https://x.com/...","telegram":"https
 - Public RPC is rate-limited per visitor, and the default one keeps only about the last day of a wallet's history, so without the opendex.info edge or your own RPC most signed links read NOT CHECKED. The memo scan lists the creator wallet's last 1000 transactions and fetches only those whose memo names this mint, up to 25 (page) / 15 (extension); more than that, or older history, reads NOT CHECKED rather than "nobody signed". Heavy use wants a free Helius key in the RPC field.
 - Untested on mainnet: wallet signing from this page and claim verification against a real memo. Positive memo detection is checked against $NAMEPAD's live memo.
 - Jupiter's `dev` field is the creator source for pump.fun tokens. If Jupiter has not indexed the token, the update authority is used, which is null for pump.fun mints, so no creator channel is shown.
-- Claims are tied to the token by reading pool and lock accounts on chain. Dexscreener's pair list names the candidate pools; each is read and kept only when its program is a known pool program (Raydium AMM v4, Raydium CPMM, PumpSwap, Meteora DAMM v1) and it trades this mint. Offsets and program ids: `research/claims-programs.md`.
+- Claims are tied to the token by reading pool and lock accounts on chain. Dexscreener's pair list names the candidate pools; each is read and kept only when its program is a known pool program (Raydium AMM v4, Raydium CPMM, PumpSwap, Meteora DAMM v1) and it trades this mint. Offsets and program ids: the `verifyClaims` section of `web/opendex-core.js`.
 - An `lpBurn` claim is verified when the transaction burns the LP token of one of those pools. A burn of the token itself, or of an LP token that belongs to none of them, fails. The amount is not compared with the LP supply, so a tiny burn passes, and a burn sent by someone other than the creator is marked as such.
 - An `lpLock` claim is verified when the transaction deposits that LP token into Raydium Burn & Earn (CPMM), a Meteora DAMM v1 lock escrow for that pool, or a Jupiter Lock escrow. LP moved anywhere else shows as "exists"; a transaction with no LP of this token fails. Raydium CLMM position locks, Streamflow locks and other lock programs are not read and show as "exists".
 - A `vesting` claim is verified when the account is a Jupiter Lock, Streamflow or Bonfida vesting contract for this mint, and fails when it is one for another mint. The amount still locked is not checked. Any other account shows as "exists".
@@ -128,7 +120,7 @@ opendex:v1:{"mint":"9BB6...pump","twitter":"https://x.com/...","telegram":"https
 
 ## Contributing
 
-Readers in other languages, launchpad integrations that write the memo at create time, and bots that alert on the inbox are the most useful contributions. Keep the core dependency-free. If you change `web/opendex-core.js`, run `node scripts/sync-core.mjs` to copy it to `extension/opendex-core.js`. Research claims need a source and a date in `research/FINDINGS.md`.
+Readers in other languages, launchpad integrations that write the memo at create time, and bots that alert on the inbox are the most useful contributions. Keep the core dependency-free. If you change `web/opendex-core.js`, run `node scripts/sync-core.mjs` to copy it to `extension/opendex-core.js`.
 
 ## License
 

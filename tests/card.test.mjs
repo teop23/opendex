@@ -247,7 +247,7 @@ describe('functions/_lib/card.js: getUpdates (creator updates from the inbox, re
     txs: { [sig(7)]: memoTx(CREATOR, { mint: MINT, twitter: '@real' }), [sig(8)]: memoTx(CREATOR, { mint: MINT, twitter: '@older' }) },
     ...extra,
   });
-  it('one inbox transaction failing to load does not overwrite a fuller older copy (review finding 13)', async () => {
+  it('one inbox transaction failing to load does not overwrite a fuller older copy', async () => {
     fake = installFake(twoEntries());
     const env = { OPENDEX_CACHE: kv(), RPC_URLS: KEYED };
     await getUpdates(env);
@@ -370,7 +370,7 @@ const tied = () => ({ value: 'x', ok: true, forToken: true, why: '' });
     assert.equal(verdict({ creator: { claims: { lpBurn: claim(null) } } }).detail, '1 on-chain claim could not be checked');
     assert.equal(verdict({ creator: { claims: { lpBurn: tied(), lpLock: claim(null) } } }).detail, '1/1 claims verified on-chain, 1 could not be checked');
   });
-  it('claims not tied to this token only prove something exists: alone they never read "verified on-chain" (review finding 11)', () => {
+  it('claims not tied to this token only prove something exists: alone they never read "verified on-chain"', () => {
     const v = verdict({ creator: { claims: { lpLock: claim(true), vesting: claim(true) } } });
     assert.equal(v.key, 'signed');
     assert.equal(v.detail, '2 claims point to things that exist; whether they concern this token is not checked');

@@ -31,7 +31,7 @@ export function verdict(card) {
   if (!cr) return { key: 'none', text: 'NO SIGNED LINKS', detail: 'creator has not published an opendex memo' };
   // dev wallets are self-declared (ok:true only means the string is an address), so they never count as verified
   // a claim counts as verified only when the reader tied it to this token (forToken); one that only proves a transaction
-  // or account exists is "exists" (review finding 11). Cards cached before forToken existed carry none, so they read as "exists".
+  // or account exists is "exists". Cards cached before forToken existed carry none, so they read as "exists".
   const flat = Object.entries(cr.claims || {}).flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => ({ ...x, self: k === 'devWallets', existsOnly: k !== 'devWallets' && x.forToken !== true })));
   const failed = flat.filter((x) => x.ok === false).length;
   const verified = flat.filter((x) => x.ok === true && !x.self && !x.existsOnly).length;

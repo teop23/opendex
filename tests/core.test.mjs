@@ -342,7 +342,7 @@ describe('verifyClaims: lpBurn needs a real burn in that transaction', () => {
   });
 });
 
-/* Claims tied to this token. Program ids and offsets: research/claims-programs.md (each checked against a real mainnet account). */
+/* Claims tied to this token. Program ids and offsets were each checked against a real mainnet account. */
 const PUMPSWAP = 'pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA';
 const RAY_V4 = '675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8';
 const RAY_CPMM = 'CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C';
@@ -525,7 +525,7 @@ describe('claims reach the reader with this token and its Dexscreener pools', ()
 
 describe('verifyClaims: lpLock, vesting, dev wallets', () => {
   const S = sig(11);
-  it('lpLock passes for a confirmed transaction and says only that it exists, not what it locked (review finding 11)', async () => {
+  it('lpLock passes for a confirmed transaction and says only that it exists, not what it locked', async () => {
     const out = await verifyWith({ txs: { [S]: tx({ payer: CREATOR, ixs: [memoIx('lock')] }) } }, { lpLock: S });
     assert.equal(out.lpLock.ok, true);
     assert.equal(out.lpLock.forToken, undefined);
@@ -971,7 +971,7 @@ describe('creatorUpdate: a memo counts only when the creator wallet signed it', 
     assert.equal(r.signature, S);
     assert.equal(fake.rpcMethods.filter((m) => m.startsWith('getTransaction')).length, 1);
   });
-  it('spam memos paid by another wallet that fill the cap make the card NOT CHECKED, not "nobody signed" (review finding 3)', async () => {
+  it('spam memos paid by another wallet that fill the cap make the card NOT CHECKED, not "nobody signed"', async () => {
     const spam = Array.from({ length: 25 }, (_, i) => sig(400 + i));
     const S = sig(500);
     const txs = Object.fromEntries(spam.map((n) => [n, memoTx(OTHER, { mint: MINT, twitter: '@fake' })]));

@@ -327,7 +327,7 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
      so readers can treat it as a skip flag. A claim counts as verified only when its result carries forToken: the burn,
      lock or vesting contract was read and concerns this token. ok:true without forToken means only that the transaction
      or account exists (an unknown lock program, or this token's pools could not be listed).
-     Program ids and byte offsets: research/claims-programs.md, each checked against a real mainnet account. */
+     Program ids and byte offsets below were each checked against a real mainnet account. */
   const SIG_RE = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/;
   const shortKey = (a) => (a ? String(a).slice(0, 4) + '…' + String(a).slice(-4) : '');
   // pool programs whose pools have a fungible LP token: offsets of the LP mint and of the two traded mints in the raw pool account
