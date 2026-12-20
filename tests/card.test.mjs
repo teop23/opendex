@@ -187,6 +187,20 @@ describe('functions/_lib/card.js: stale copies', () => {
     assert.equal(card.creator.signer, CREATOR);
     assert.equal(JSON.parse(env.OPENDEX_CACHE.m.get('card:' + MINT)).builtAt, card.builtAt);
   });
+  // a creator wallet with a full page of history and no memo for this token in it
+  const busy = { [CREATOR]: Array.from({ length: 1000 }, (_, i) => ({ signature: sig(i + 200), err: null, memo: null, blockTime: 1700000000 })) };
+  it('a creator with more history than is read is final: the card is cached and says not checked', async () => {
+    const { env, card, partial } = await build({ sigs: busy });
+    assert.equal(partial, false);
+    assert.match(card.errors.creator, /older history was not checked/);
+    assert.equal(verdict(card).key, 'unchecked');
+    assert.ok(env.OPENDEX_CACHE.m.has('card:' + MINT));
+  });
+  it('but it does not replace a stale copy that holds a signed update', async () => {
+    const { card, cached } = await seeded({ sigs: busy });
+    assert.equal(cached, true);
+    assert.equal(card.creator.signer, CREATOR);
+  });
   it('a complete fresh build still replaces the stale copy', async () => {
     const { cached, card } = await seeded({});
     assert.equal(cached, false);

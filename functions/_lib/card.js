@@ -25,7 +25,9 @@ const lpUnchecked = (c) => {
   return !(c.dex && Array.isArray(c.dex.pools)) && [cl.lpBurn, cl.lpLock].some((x) => x && x.ok === true && !x.forToken);
 };
 // A failed Dexscreener read alone does not make a card incomplete: it often answers the edge with 429, and the card then says the receipt was not checked.
-const isComplete = (c) => readChain(c) && !c.errors.jup && !c.errors.creator && !claimOpen(c) && !lpUnchecked(c);
+// The reader looked as far back as it ever does (core: HISTORY, maxTx) and older transactions remain: final, asking again gives the same answer.
+const historyLimit = (c) => /older (history was|ones were) not/.test(c.errors.creator || '');
+const isComplete = (c) => readChain(c) && !c.errors.jup && (!c.errors.creator || historyLimit(c)) && !claimOpen(c) && !lpUnchecked(c);
 
 export const short = (a) => (a ? String(a).slice(0, 4) + '…' + String(a).slice(-4) : '');
 
@@ -121,7 +123,8 @@ export async function getCard(env, mint, { force = false, ctx } = {}) {
       if (isComplete(card)) break;
     }
     // Cache and list only complete reads: a throttled Jupiter or RPC answer would otherwise stick for 10 minutes.
-    const complete = isComplete(card);
+    // A signed update found earlier still stands when it has since moved out of reach of the history read.
+    const complete = isComplete(card) && !(card.errors.creator && stale && stale.creator);
     // A complete stale copy beats an incomplete fresh read: a throttled RPC must not turn CREATOR SIGNED into NOT CHECKED.
     if (!complete && stale) return { card: stale, cached: true, age, error: 'fresh read incomplete: ' + (Object.entries(scrub(card).errors).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join('; ') || 'an on-chain claim could not be checked') };
     const json = JSON.stringify(scrub(card));
