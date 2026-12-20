@@ -218,6 +218,10 @@ describe('functions/_lib/card.js: errors that escape getCard', () => {
 });
 
 describe('functions/api/feed.js: limit', () => {
+  it('API answers ask search engines not to index them', async () => {
+    const r = await onRequestGet({ env: { OPENDEX_CACHE: kv() }, request: new Request('https://opendex.test/api/feed?limit=30') });
+    assert.equal(r.headers.get('x-robots-tag'), 'noindex');
+  });
   const list = Array.from({ length: 10 }, (_, i) => ({ mint: addr(i + 20) }));
   const get = async (q) => {
     const store = kv();

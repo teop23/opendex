@@ -182,5 +182,6 @@ export async function getUpdates(env, { ctx } = {}) {
 export const json = (data, status = 200, extra = {}) =>
   new Response(JSON.stringify(data), {
     status,
-    headers: { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', ...extra },
+    // data for the page and the extension, not a page for search results (_headers does not reach Functions)
+    headers: { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'x-robots-tag': 'noindex', ...extra },
   });
