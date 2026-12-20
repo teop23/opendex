@@ -1,7 +1,7 @@
 /* functions/_lib/card.js with a fake KV and a fake fetch. Offline. */
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { addr, sig, memoTx, mintAccount, installFake, OpenDex } from './fixtures/fake-chain.mjs';
+import { addr, sig, memoTx, tx, burnIx, mintAccount, installFake, OpenDex } from './fixtures/fake-chain.mjs';
 import { getCard, getUpdates, summary, verdict, readFeed, short } from '../functions/_lib/card.js';
 import { onRequestGet } from '../functions/api/feed.js';
 import { onRequestGet as tPage } from '../functions/t/[mint].js';
@@ -81,11 +81,26 @@ describe('functions/_lib/card.js: getCard and summary', () => {
     const all = JSON.stringify(card);
     assert.ok(!all.includes(SECRET));
   });
-  it('a Dexscreener outage is an error, not "no receipt": dex is null, the summary says unknown, the card is not cached', async () => {
+  it('a Dexscreener outage is an error, not "no receipt": dex is null, the summary says unknown, and the rest is cached and listed', async () => {
     const { env, card, partial } = await build({ dexStatus: 503 });
     assert.equal(card.dex, null);
     assert.match(card.errors.dex, /HTTP 503/);
     assert.equal(summary(card).paid, null);
+    assert.equal(partial, false);
+    assert.ok(env.OPENDEX_CACHE.m.has('card:' + MINT));
+    assert.equal((await readFeed(env))[0].paid, null);
+  });
+  it('a Dexscreener outage does not send the build to the next RPC', async () => {
+    fake = installFake(state({ dexStatus: 429 }));
+    await getCard({ OPENDEX_CACHE: kv(), RPC_URLS: 'https://rpc.test/a,https://rpc.test/b' }, MINT);
+    assert.equal(fake.calls.filter((u) => u.includes('/orders/v1/')).length, 1);
+  });
+  it('an LP claim that could not be matched to a pool because Dexscreener failed keeps the card out of the cache', async () => {
+    const S = sig(40);
+    const { env, partial } = await build({
+      dexStatus: 429,
+      txs: { [sig(1)]: memoTx(CREATOR, { mint: MINT, twitter: '@real', claims: { lpBurn: S } }), [S]: tx({ payer: CREATOR, ixs: [burnIx()] }) },
+    });
     assert.equal(partial, true);
     assert.equal(env.OPENDEX_CACHE.m.has('card:' + MINT), false);
   });
@@ -164,6 +179,13 @@ describe('functions/_lib/card.js: stale copies', () => {
     const { card, cached } = await seeded({ sigs: {} }, { force: true });
     assert.equal(cached, true);
     assert.equal(card.creator.signer, CREATOR);
+  });
+  it('a fresh build that only lacks Dexscreener replaces the stale copy', async () => {
+    const { env, cached, card } = await seeded({ dexStatus: 429 });
+    assert.equal(cached, false);
+    assert.equal(card.dex, null);
+    assert.equal(card.creator.signer, CREATOR);
+    assert.equal(JSON.parse(env.OPENDEX_CACHE.m.get('card:' + MINT)).builtAt, card.builtAt);
   });
   it('a complete fresh build still replaces the stale copy', async () => {
     const { cached, card } = await seeded({});
@@ -341,6 +363,7 @@ describe('functions/t/[mint].js: meta tags', () => {
     const html = await r.text();
     assert.match(html, /Not a safety score/); // the description was written
     assert.doesNotMatch(html, /no Dexscreener receipt/);
+    assert.match(html, /Dexscreener receipt not checked/);
   });
 });
 

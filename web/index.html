@@ -431,7 +431,7 @@
         `${d.paid ? 'Someone paid $299 for Enhanced Token Info on ' + fmtDate(d.paidAt) + (ago2(d.paidAt) ? ' (' + ago2(d.paidAt) + ' ago)' : '') : d.processing ? 'An Enhanced Token Info order is processing; it can still fail' : 'Dexscreener shows no paid Enhanced Token Info right now'}${d.boosts ? ', plus ' + d.boosts + ' paid boosts (ad slots that push it up the trending list)' : ''}${d.cto ? ', CTO claimed' : ''}. A receipt proves a payment, nothing about the project. <a href="${esc(d.pairUrl)}" target="_blank" rel="noopener">chart</a>`,
         S.mute(d.paid ? 'receipt' : 'no receipt')));
     } else {
-      rows.push(row('dexscreener receipt', `Unavailable${c.errors.dex ? ': ' + esc(cleanErr(c.errors.dex)) : ''}.`, S.mute('—')));
+      rows.push(row('dexscreener receipt', `Not checked${c.errors.dex ? ': ' + esc(cleanErr(c.errors.dex)) : ''}.`, S.mute('—')));
     }
 
     delete $('#card').dataset.server;

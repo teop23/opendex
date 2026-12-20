@@ -19,7 +19,13 @@ const scrub = (card) => {
 const readChain = (c) => !!(c && c.chain && !c.errors.chain);
 // a claim whose lookup failed (ok null) could hide a CLAIM FAILED, so such a card is not complete either
 const claimOpen = (c) => Object.values((c.creator && c.creator.claims) || {}).flat().some((x) => x && x.ok === null);
-const isComplete = (c) => readChain(c) && !c.errors.jup && !c.errors.dex && !c.errors.creator && !claimOpen(c);
+// LP claims are checked against the pools Dexscreener lists; without that list a wrong or a verified claim both read as "exists"
+const lpUnchecked = (c) => {
+  const cl = (c.creator && c.creator.claims) || {};
+  return !(c.dex && Array.isArray(c.dex.pools)) && [cl.lpBurn, cl.lpLock].some((x) => x && x.ok === true && !x.forToken);
+};
+// A failed Dexscreener read alone does not make a card incomplete: it often answers the edge with 429, and the card then says the receipt was not checked.
+const isComplete = (c) => readChain(c) && !c.errors.jup && !c.errors.creator && !claimOpen(c) && !lpUnchecked(c);
 
 export const short = (a) => (a ? String(a).slice(0, 4) + '…' + String(a).slice(-4) : '');
 
@@ -117,7 +123,7 @@ export async function getCard(env, mint, { force = false, ctx } = {}) {
     // Cache and list only complete reads: a throttled Jupiter or RPC answer would otherwise stick for 10 minutes.
     const complete = isComplete(card);
     // A complete stale copy beats an incomplete fresh read: a throttled RPC must not turn CREATOR SIGNED into NOT CHECKED.
-    if (!complete && stale) return { card: stale, cached: true, age, error: 'fresh read incomplete: ' + Object.entries(scrub(card).errors).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join('; ') };
+    if (!complete && stale) return { card: stale, cached: true, age, error: 'fresh read incomplete: ' + (Object.entries(scrub(card).errors).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join('; ') || 'an on-chain claim could not be checked') };
     const json = JSON.stringify(scrub(card));
     if (complete) {
       const writes = Promise.all([env.OPENDEX_CACHE.put(key, json, { expirationTtl: KEEP_S }), pushFeed(env, card)]);
