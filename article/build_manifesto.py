@@ -31,20 +31,28 @@ TEMPLATE = """<!doctype html>
 <script type="application/ld+json">{jsonld}</script>
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="opendex">
+<meta property="og:locale" content="en_US">
+<meta property="article:published_time" content="{published}">
 <meta property="og:title" content="{title}">
 <meta property="og:description" content="{description}">
 <meta property="og:url" content="https://opendex.info/manifesto">
-<meta property="og:image" content="https://opendex.info/og.png">
+<meta property="og:image" content="https://opendex.info/og-manifesto.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:alt" content="What does $299 buy on Dexscreener? No review of the project and no check of the links.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@opendexinfo">
 <meta name="twitter:title" content="{title}">
 <meta name="twitter:description" content="{description}">
-<meta name="twitter:image" content="https://opendex.info/og.png">
+<meta name="twitter:image" content="https://opendex.info/og-manifesto.png">
+<meta name="twitter:image:alt" content="What does $299 buy on Dexscreener? No review of the project and no check of the links.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#121317">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
@@ -228,17 +236,17 @@ def render(md: str) -> tuple[str, str]:
 def main() -> None:
     md = SRC.read_text(encoding="utf-8")
     title, body = render(md)
-    org = {"@type": "Organization", "name": "opendex", "url": "https://opendex.info/"}
+    org = {"@type": "Organization", "name": "opendex", "url": "https://opendex.info/", "logo": "https://opendex.info/icon-512.png"}
     jsonld = json.dumps({
         "@context": "https://schema.org", "@type": "Article", "headline": title, "description": DESCRIPTION,
-        "url": "https://opendex.info/manifesto", "image": "https://opendex.info/img/cover.png",
+        "url": "https://opendex.info/manifesto", "image": ["https://opendex.info/og-manifesto.png", "https://opendex.info/img/cover.png"],
         "datePublished": PUBLISHED, "author": org, "publisher": org,
     })
     IMG_DIR.mkdir(exist_ok=True)
     for png in (ROOT / "article").glob("*.png"):
         shutil.copyfile(png, IMG_DIR / png.name)
     OUT.write_text(
-        TEMPLATE.format(title=html.escape(title, quote=True), description=html.escape(DESCRIPTION, quote=True), jsonld=jsonld, body=body),
+        TEMPLATE.format(title=html.escape(title, quote=True), description=html.escape(DESCRIPTION, quote=True), jsonld=jsonld, published=PUBLISHED, body=body),
         encoding="utf-8",
         newline="\n",
     )

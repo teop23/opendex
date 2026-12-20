@@ -10,21 +10,28 @@
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"opendex","url":"https://opendex.info/","description":"Paste a Solana token address to see if its dev signed the X, Telegram and website links, plus mint, freeze and LP lock status. Free, no account needed.","applicationCategory":"FinanceApplication","operatingSystem":"Any","browserRequirements":"Requires JavaScript","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://opendex.info/og.png","sameAs":["https://x.com/opendexinfo","https://github.com/teop23/opendex"]}</script>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="opendex">
-<meta property="og:title" content="opendex: the socials are already on-chain">
-<meta property="og:description" content="Free trust card for any Solana mint. Who signed, not who paid.">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Check if a Solana token's dev signed its links">
+<meta property="og:description" content="Paste a Solana token address and see who signed its links, not who paid for a badge. Free and open source.">
 <meta property="og:url" content="https://opendex.info/">
 <meta property="og:image" content="https://opendex.info/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:alt" content="opendex: the socials are already on-chain. Who signed, not who paid.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@opendexinfo">
-<meta name="twitter:title" content="opendex: the socials are already on-chain">
-<meta name="twitter:description" content="Free trust card for any Solana mint. Who signed, not who paid.">
+<meta name="twitter:title" content="Check if a Solana token's dev signed its links">
+<meta name="twitter:description" content="Paste a Solana token address and see who signed its links, not who paid for a badge. Free and open source.">
 <meta name="twitter:image" content="https://opendex.info/og.png">
+<meta name="twitter:image:alt" content="opendex: the socials are already on-chain. Who signed, not who paid.">
 <!--/og-->
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#121317">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
@@ -59,9 +66,9 @@
   nav a { text-decoration: none; color: var(--ink-2); display: inline-block; padding: 6px 0; }
   nav span { display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 18px; }
   .try { color: var(--ink-2); margin: 12px 0 0; }
-  .try button { all: unset; cursor: pointer; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; padding: 6px 0; }
-  .try button:hover { color: var(--acc); }
-  body.has-card h1, body.has-card .lede, body.has-card .try { display: none; }
+  .try a { cursor: pointer; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; padding: 6px 0; }
+  .try a:hover { color: var(--acc); }
+  body.has-card main > h1, body.has-card .lede, body.has-card .try { display: none; }
   body.has-card form.lookup::before { content: "check another token"; grid-column: 1 / -1; color: var(--ink-2); }
   ul.facts { list-style: none; margin: 0 0 20px; padding: 0; max-width: 70ch; }
   ul.facts li { padding: 4px 0; color: var(--ink-2); }
@@ -80,8 +87,8 @@
   h1 s { color: var(--ink-2); text-decoration-color: var(--bad); text-decoration-thickness: 3px; white-space: nowrap; }
   h1 em { font-style: normal; color: var(--acc); }
   .lede { color: var(--ink-2); max-width: 62ch; margin: 0 0 36px; text-wrap: pretty; }
-  body.has-card h1 { font-size: 18px; margin: 28px 0 6px; letter-spacing: -0.01em; max-width: none; }
-  body.has-card h1 br { display: none; }
+  body.has-card main > h1 { font-size: 18px; margin: 28px 0 6px; letter-spacing: -0.01em; max-width: none; }
+  body.has-card main > h1 br { display: none; }
   body.has-card .lede { margin-bottom: 20px; }
   body.has-card form.lookup { margin-top: 40px; }
 
@@ -116,7 +123,7 @@
   .hd { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; color: var(--ink-2); margin-bottom: 10px; }
   .hd .id { display: flex; align-items: center; gap: 10px; color: var(--ink); min-width: 0; }
   .hd img { width: 28px; height: 28px; object-fit: cover; background: var(--wash); flex: none; }
-  .hd .sym { font-weight: 700; }
+  .hd h1 { all: unset; font-weight: 700; }
   .hd .mint { color: var(--ink-2); overflow-wrap: anywhere; }
   .hd .mint button { all: unset; cursor: pointer; margin-left: 8px; text-decoration: underline; text-underline-offset: 3px; }
   .hd .mint button:hover { color: var(--acc); }
@@ -217,7 +224,7 @@
     <input id="mint" placeholder="mint, pump.fun or dex link" spellcheck="false" aria-label="mint address">
     <button class="btn" id="go" type="submit">read</button>
   </form>
-  <p class="try">try: <button type="button" data-try="C4pEtBdZvEjqx8ZVwu6eYA87LPtosHzM8eFErnamepad">$NAMEPAD</button> dev-signed · <button type="button" data-try="9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump">$Fartcoin</button> unsigned, paid Dexscreener</p>
+  <p class="try">try: <a href="/t/C4pEtBdZvEjqx8ZVwu6eYA87LPtosHzM8eFErnamepad" data-try="C4pEtBdZvEjqx8ZVwu6eYA87LPtosHzM8eFErnamepad">$NAMEPAD</a> dev-signed · <a href="/t/9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump" data-try="9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump">$Fartcoin</a> unsigned, paid Dexscreener</p>
   <details class="adv">
     <summary>custom RPC (public one is rate-limited)</summary>
     <input id="rpc" placeholder="https://mainnet.helius-rpc.com/?api-key=…" aria-label="RPC URL">
@@ -427,9 +434,10 @@
       rows.push(row('dexscreener receipt', `Unavailable${c.errors.dex ? ': ' + esc(cleanErr(c.errors.dex)) : ''}.`, S.mute('—')));
     }
 
+    delete $('#card').dataset.server;
     $('#card').innerHTML = `
       <div class="hd">
-        <span class="id">${ch && ch.image ? `<img src="${esc(ch.image)}" alt="" referrerpolicy="no-referrer">` : ''}<span><span class="sym">${esc(ch ? ch.symbol || ch.name : '?')}</span> <span class="mute">${esc(ch && ch.name && ch.name !== ch.symbol ? ch.name : '')}</span><br><span class="mint">${esc(c.mint)}<button type="button" data-copy="${esc(c.mint)}">copy</button></span></span></span>
+        <span class="id">${ch && ch.image ? `<img src="${esc(ch.image)}" alt="" referrerpolicy="no-referrer">` : ''}<span><h1>${esc(ch ? ch.symbol || ch.name : '?')}</h1> <span class="mute">${esc(ch && ch.name && ch.name !== ch.symbol ? ch.name : '')}</span><br><span class="mint">${esc(c.mint)}<button type="button" data-copy="${esc(c.mint)}">copy</button></span></span></span>
         <span>data read ${c.builtAt.toISOString().slice(0, 16).replace('T', ' ')} UTC<br>${shareUi(c.mint)}</span>
       </div>
       <div class="verdict v-${vKey}">
@@ -611,7 +619,8 @@
     const dsx = String(input || '').match(/dexscreener\.com\/solana\/([A-Za-z0-9]{32,44})/i);
     if (dsx) { const m = await mintFromPair(dsx[1]); if (m) { mint = m; $('#mint').value = m; } else if (!MINT_RE.test(dsx[1])) { mint = ''; } }
     if (dsx && !MINT_RE.test(mint)) { st.className = 'err'; st.textContent = 'Dexscreener does not know that pair. Paste the token mint instead.'; return; }
-    $('#go').disabled = true; $('#card').hidden = true; $('#foot').hidden = true;
+    $('#go').disabled = true; $('#foot').hidden = true;
+    if ($('#card').dataset.server !== mint) $('#card').hidden = true; // /t/<mint> arrives with a short card from the server: keep it until the full one is ready
     try {
       if (!MINT_RE.test(mint)) throw new Error('not a Solana mint address. Paste the mint (contract) address, or a token or Dexscreener link.');
       let c = (await fromEdge(mint, !!opts.fresh)) || (await OpenDex.build(mint, { rpc: $('#rpc').value.trim() || undefined }));
@@ -629,7 +638,7 @@
       loadRecent();
     } catch (e) {
       st.className = 'err'; st.textContent = String(e.message || e);
-      window.__card = null; $('#creator').hidden = true; document.body.classList.remove('has-card'); document.title = HOME_TITLE;
+      window.__card = null; $('#card').hidden = true; $('#creator').hidden = true; document.body.classList.remove('has-card'); document.title = HOME_TITLE;
       if (location.protocol !== 'file:' && location.pathname.startsWith('/t/') && location.pathname !== '/t/' + mint) history.replaceState(null, '', MINT_RE.test(mint) ? '/t/' + mint : '/');
     } finally { $('#go').disabled = false; }
   }
@@ -654,7 +663,7 @@
   if (h) { document.body.classList.add('has-card'); $('#mint').value = h; run(h).then(() => { if (wantWrite) openWrite(); }); }
   else if (/^\/t\/./.test(location.pathname)) { const st = $('#status'); st.className = 'err'; st.textContent = `"${decodeURIComponent(location.pathname.slice(3))}" is not a Solana mint address`; history.replaceState(null, '', '/'); document.title = HOME_TITLE; }
   else if (wantWrite) openWrite();
-  document.querySelectorAll('[data-try]').forEach((b) => b.addEventListener('click', async () => { $('#mint').value = b.dataset.try; await run(b.dataset.try, { push: true }); if (!$('#card').hidden) $('#card').scrollIntoView({ block: 'start' }); }));
+  document.querySelectorAll('[data-try]').forEach((b) => b.addEventListener('click', async (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); $('#mint').value = b.dataset.try; await run(b.dataset.try, { push: true }); if (!$('#card').hidden) $('#card').scrollIntoView({ block: 'start' }); }));
 
   /* creator update */
   const socialsFromForm = () => ({ twitter: $('#u_twitter').value.trim(), telegram: $('#u_telegram').value.trim(), website: $('#u_website').value.trim() });
