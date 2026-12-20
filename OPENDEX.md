@@ -2,7 +2,7 @@
 
 *A manifesto for opendex. How a chart site became the toll booth for trust on Solana, why every terminal prints a receipt and calls it a signal, why the links behind that receipt were on the chain from block one, and how a creator can publish the same thing, better, for one signed tx.*
 
-![cover](article/cover.png)
+![What does $299 buy on Dexscreener? Cover image of the opendex manifesto](article/cover.png)
 
 ## TL;DR
 
@@ -29,7 +29,7 @@ A payment became a badge. The badge became a candle. The candle became a reason 
 
 By August 2024, DeFiLlama's founder estimated $150,000 to $250,000 a day flowing into token-profile fees. The Defiant later put it at over $1M a week, Solana by far the largest chain. A Coinbase director called Dexscreener's front page "nearly entire promoted bundled scams". The free route, a CoinGecko listing that Dexscreener imports automatically, takes days and requires traction, so almost nobody waits for it.
 
-![loop](article/loop.png)
+![How a $299 Dexscreener payment became the DEX paid badge: dev pays, terminals print it, alerts fire](article/loop.png)
 
 Along the way, the thing the badge was supposed to stand for got lost. Nobody at Dexscreener claims it is a safety signal. The checker sites say in their own FAQ that it is not. And still every terminal prints it in green, between the real audit fields, where a new trader cannot tell the difference between "mint authority revoked" and "someone paid".
 
@@ -45,7 +45,7 @@ Behind that is one purchase, Enhanced Token Info, listed at "$499, now $299". Th
 
 Read that list again. "Credibility" is sold as a line item. Nothing in it is a check on the project. It is a display setting.
 
-![receipt](article/receipt.png)
+![What $299 buys on Dexscreener: links shown, one API field flipped, a feed alert and trending weight](article/receipt.png)
 
 What happens when the payment lands, from Dexscreener's docs and public API:
 
@@ -66,7 +66,7 @@ When a pump.fun token launches, the creator types name, symbol, description, ima
 
 Dexscreener reads the same file. It displays the image from it. It hides the links from the same file until $299 arrives.
 
-![same file](article/same-file.png)
+![The X, Telegram and website links are already on-chain in the token's own file; Dexscreener shows them for $299](article/same-file.png)
 
 We checked this on a live unpaid pump.fun token: logo visible on Dexscreener, socials absent, an "Update Token Info" link pointing at the $299 order page, and the X, Telegram and website links sitting in the IPFS file the logo came from. On a second token with a profile order placed two minutes earlier and still processing, the page already showed Website and Twitter. The links come through the paid pipeline or not at all.
 
@@ -79,7 +79,7 @@ Everything else a trader wants is also public and free:
 - **LP locked and risk flags:** Rugcheck's summary API.
 - **Logo and socials on Solscan, and Jupiter's Verified badge:** free forms, anyone can submit.
 
-![free sources](article/free-sources.png)
+![Free sources for Solana token checks: RPC for mint authority, Jupiter for the creator, Rugcheck for LP locks, IPFS for links](article/free-sources.png)
 
 Rick's own social finder already falls back to on-chain metadata when Dexscreener has nothing. GMGN, Photon and Terminal render the on-chain socials on their own cards. The data path exists in every terminal on Solana. Only the label is gated, and the label is what the terminals chose to print in colour.
 
@@ -128,7 +128,7 @@ Fix those six and the receipt has nothing left to signal.
 
 opendex is four pieces of free software and one convention.
 
-![flow](article/flow.png)
+![How opendex works: the creator signs a memo, an inbox collects it, readers filter it, the chain checks the claims](article/flow.png)
 
 **Read.** A static page and a browser extension build a trust card for any mint from the free sources above. The extension draws it on the Dexscreener page itself, next to the hidden links. The Dexscreener receipt is shown as what it is: "someone paid $299 on this date."
 
@@ -138,7 +138,7 @@ opendex is four pieces of free software and one convention.
 
 **Verify.** Links are self-reported and labelled as such. The part of the memo that carries information is the claims: an LP burn transaction, an LP lock transaction, a vesting account, a list of dev wallets. Every reader checks them on the chain: the burn must destroy the LP token of this token's pool, the lock must put that LP token into a lock contract, the vesting account must be a vesting contract for this token. A claim that fails is shown as FAILED, and a false claim is a skip flag. That is the one kind of signal a purchase receipt never produced.
 
-![claims](article/claims.png)
+![DEX paid compared with opendex: anyone can buy a receipt, only the creator wallet can sign a claim](article/claims.png)
 
 This solves the six reasons people pay. One RPC call gives a yes or no: did the creator sign. The memo gives mutability to immutable metadata, because the creator can publish a new one any time. The inbox gives the feed. The card gives the project page. The costly signal is replaced by a checkable one. And the audit row gets a fact in it instead of a receipt.
 

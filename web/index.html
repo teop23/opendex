@@ -4,8 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!--og-->
-<title>opendex</title>
-<meta name="description" content="Free trust card for any Solana mint, built from on-chain metadata and public APIs. No $299 Dexscreener receipt needed.">
+<title>Check if a Solana token's dev signed its links | opendex</title>
+<meta name="description" content="Paste a Solana token address to see if its dev signed the X, Telegram and website links, plus mint, freeze and LP lock status. Free, no account needed.">
+<link rel="canonical" href="https://opendex.info/">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"opendex","url":"https://opendex.info/","description":"Paste a Solana token address to see if its dev signed the X, Telegram and website links, plus mint, freeze and LP lock status. Free, no account needed.","applicationCategory":"FinanceApplication","operatingSystem":"Any","browserRequirements":"Requires JavaScript","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://opendex.info/og.png","sameAs":["https://x.com/opendexinfo","https://github.com/teop23/opendex"]}</script>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="opendex">
 <meta property="og:title" content="opendex: the socials are already on-chain">
@@ -627,7 +629,7 @@
       loadRecent();
     } catch (e) {
       st.className = 'err'; st.textContent = String(e.message || e);
-      window.__card = null; $('#creator').hidden = true; document.body.classList.remove('has-card'); document.title = 'opendex';
+      window.__card = null; $('#creator').hidden = true; document.body.classList.remove('has-card'); document.title = HOME_TITLE;
       if (location.protocol !== 'file:' && location.pathname.startsWith('/t/') && location.pathname !== '/t/' + mint) history.replaceState(null, '', MINT_RE.test(mint) ? '/t/' + mint : '/');
     } finally { $('#go').disabled = false; }
   }
@@ -637,11 +639,12 @@
     await run($('#mint').value, { push: true });
     if (!$('#card').hidden) $('#card').scrollIntoView({ block: 'start' });
   });
+  const HOME_TITLE = "Check if a Solana token's dev signed its links | opendex"; // same as <title>; a page opened at /t/<mint> starts with the token's title
   window.addEventListener('popstate', () => {
     const m = mintFromUrl();
     if (m) { $('#mint').value = m; run(m); return; }
     window.__card = null; $('#card').hidden = true; $('#creator').hidden = true; $('#foot').hidden = true;
-    document.body.classList.remove('has-card'); $('#status').textContent = ''; $('#mint').value = ''; document.title = 'opendex';
+    document.body.classList.remove('has-card'); $('#status').textContent = ''; $('#mint').value = ''; document.title = HOME_TITLE;
   });
   try { const saved = localStorage.getItem('opendex.rpc'); if (saved) $('#rpc').value = saved; } catch (e) {}
   $('#rpc').addEventListener('change', () => { try { localStorage.setItem('opendex.rpc', $('#rpc').value.trim()); } catch (e) {} loadFeed(); });
@@ -649,7 +652,7 @@
   const h = mintFromUrl();
   const wantWrite = location.hash === '#creator';
   if (h) { document.body.classList.add('has-card'); $('#mint').value = h; run(h).then(() => { if (wantWrite) openWrite(); }); }
-  else if (/^\/t\/./.test(location.pathname)) { const st = $('#status'); st.className = 'err'; st.textContent = `"${decodeURIComponent(location.pathname.slice(3))}" is not a Solana mint address`; history.replaceState(null, '', '/'); document.title = 'opendex'; }
+  else if (/^\/t\/./.test(location.pathname)) { const st = $('#status'); st.className = 'err'; st.textContent = `"${decodeURIComponent(location.pathname.slice(3))}" is not a Solana mint address`; history.replaceState(null, '', '/'); document.title = HOME_TITLE; }
   else if (wantWrite) openWrite();
   document.querySelectorAll('[data-try]').forEach((b) => b.addEventListener('click', async () => { $('#mint').value = b.dataset.try; await run(b.dataset.try, { push: true }); if (!$('#card').hidden) $('#card').scrollIntoView({ block: 'start' }); }));
 

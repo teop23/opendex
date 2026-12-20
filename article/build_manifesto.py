@@ -5,6 +5,7 @@ Handles the subset of Markdown the manifesto uses: #/## headings, paragraphs,
 *italic* and **bold**, [text](url) links, ![alt](path) images, - bullets, 1. lists.
 """
 import html
+import json
 import re
 import shutil
 from pathlib import Path
@@ -13,6 +14,11 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "OPENDEX.md"
 OUT = ROOT / "web" / "manifesto.html"
 IMG_DIR = ROOT / "web" / "img"
+DESCRIPTION = (
+    "Dexscreener's $299 Enhanced Token Info buys a DEX paid badge, not a review. "
+    "What it proves, and how a Solana dev can sign the same links for free."
+)
+PUBLISHED = "2026-10-20"
 
 TEMPLATE = """<!doctype html>
 <html lang="en">
@@ -22,6 +28,7 @@ TEMPLATE = """<!doctype html>
 <title>{title} | opendex</title>
 <meta name="description" content="{description}">
 <link rel="canonical" href="https://opendex.info/manifesto">
+<script type="application/ld+json">{jsonld}</script>
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="opendex">
 <meta property="og:title" content="{title}">
@@ -116,25 +123,25 @@ def inline(text: str) -> str:
     return out
 
 
-def render(md: str) -> tuple[str, str, str]:
+def render(md: str) -> tuple[str, str]:
     lines = md.splitlines()
     parts: list[str] = []
     title = ""
-    description = ""
+    lede_done = False
     para: list[str] = []
     list_kind: str | None = None
     in_tldr = False
 
     def flush_para():
-        nonlocal para, description
+        nonlocal para, lede_done
         if not para:
             return
         text = " ".join(para).strip()
         para = []
         if text.startswith("*") and text.endswith("*") and not text.startswith("**"):
             body = inline(text[1:-1])
-            if not description:
-                description = html.escape(re.sub(r"\*", "", text[1:-1]).split(". ")[0] + ".", quote=True)
+            if not lede_done:
+                lede_done = True
                 parts.append(f'<p class="lede">{body}</p>')
             else:
                 parts.append(f'<p class="sources">{body}</p>')
@@ -185,7 +192,10 @@ def render(md: str) -> tuple[str, str, str]:
             alt, src = m.group(1), m.group(2)
             name = Path(src).name
             cls = ' class="cover"' if name == "cover.png" else ""
-            parts.append(f'<figure{cls}><img src="img/{name}" alt="{html.escape(alt, quote=True)}" loading="lazy" decoding="async"></figure>')
+            data = (ROOT / "article" / name).read_bytes()
+            w, h = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")  # PNG header
+            load = "" if name == "cover.png" else ' loading="lazy"'  # the cover is on the first screen
+            parts.append(f'<figure{cls}><img src="img/{name}" alt="{html.escape(alt, quote=True)}" width="{w}" height="{h}"{load} decoding="async"></figure>')
             continue
         m = re.match(r"- (.*)", line)
         if m:
@@ -212,17 +222,23 @@ def render(md: str) -> tuple[str, str, str]:
     flush_para()
     close_list()
     close_tldr()
-    return title, description, "\n".join(parts)
+    return title, "\n".join(parts)
 
 
 def main() -> None:
     md = SRC.read_text(encoding="utf-8")
-    title, description, body = render(md)
+    title, body = render(md)
+    org = {"@type": "Organization", "name": "opendex", "url": "https://opendex.info/"}
+    jsonld = json.dumps({
+        "@context": "https://schema.org", "@type": "Article", "headline": title, "description": DESCRIPTION,
+        "url": "https://opendex.info/manifesto", "image": "https://opendex.info/img/cover.png",
+        "datePublished": PUBLISHED, "author": org, "publisher": org,
+    })
     IMG_DIR.mkdir(exist_ok=True)
     for png in (ROOT / "article").glob("*.png"):
         shutil.copyfile(png, IMG_DIR / png.name)
     OUT.write_text(
-        TEMPLATE.format(title=html.escape(title, quote=True), description=description, body=body),
+        TEMPLATE.format(title=html.escape(title, quote=True), description=html.escape(DESCRIPTION, quote=True), jsonld=jsonld, body=body),
         encoding="utf-8",
         newline="\n",
     )
