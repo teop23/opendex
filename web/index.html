@@ -291,6 +291,7 @@
 <div class="toast" id="toast"></div>
 
 <script src="/opendex-core.js"></script>
+<script src="/publish.js"></script>
 <script>
 (() => {
   const $ = (s) => document.querySelector(s);
@@ -572,20 +573,7 @@
   window.addEventListener('hashchange', () => { if (location.hash === '#creator') return openWrite(); const h = mintFromUrl(); if (h && h !== $('#mint').value) { $('#mint').value = h; run(h); } });
 
   /* Edge cache first (same core, shared result, feeds "recently checked"); the browser build is the fallback. */
-  async function fromEdge(mint, fresh = false) {
-    if (location.protocol === 'file:' || $('#rpc').value.trim()) return null;
-    const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), 20000);
-    try {
-      // fresh: skip the 10-minute edge copy and the 60 s HTTP cache (used right after the dev publishes)
-      const r = await fetch(`/api/card/${mint}${fresh ? '?fresh=1' : ''}`, { signal: ctl.signal, cache: fresh ? 'no-store' : 'default' });
-      if (!r.ok) return null;
-      const c = await r.json();
-      if (!c || c.error || !c.mint || (c.cache && c.cache.partial)) return null; // throttled at the edge: build here instead
-      c.builtAt = new Date(c.builtAt);
-      return c;
-    } catch (e) { return null; } finally { clearTimeout(t); }
-  }
+  const fromEdge = (mint, fresh = false) => OpenDexPublish.fromEdge(mint, { fresh, rpc: $('#rpc').value.trim(), protocol: location.protocol });
 
   function shareUi(mint) {
     const url = `${location.origin}/t/${mint}`;
@@ -665,64 +653,20 @@
   else if (wantWrite) openWrite();
   document.querySelectorAll('[data-try]').forEach((b) => b.addEventListener('click', async (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); $('#mint').value = b.dataset.try; await run(b.dataset.try, { push: true }); if (!$('#card').hidden) $('#card').scrollIntoView({ block: 'start' }); }));
 
-  /* creator update */
-  const socialsFromForm = () => ({ twitter: $('#u_twitter').value.trim(), telegram: $('#u_telegram').value.trim(), website: $('#u_website').value.trim() });
-  const claimsFromForm = () => ({
-    lpBurn: $('#u_lpburn').value.trim(),
-    lpLock: $('#u_lplock').value.trim(),
-    vesting: $('#u_vesting').value.trim(),
-    devWallets: $('#u_devwallets').value.split(',').map((x) => x.trim()).filter(Boolean),
-  });
-  const memoText = () => {
-    try { return OpenDex.memoFor(socialsFromForm(), $('#u_note').value.trim(), claimsFromForm(), window.__card && window.__card.mint); }
-    catch (e) { if (e && e.text) return e.text; throw e; } // memoFor refuses an over-long memo; the preview and the length message below still need the text
-  };
-  const SIG_OK = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/, ADDR_OK = { test: (s) => OpenDex.isAddress(s) }; // an address must decode to 32 bytes, the same rule the reader applies
-  function claimProblems() {
-    const bad = [];
-    const mark = (sel, ok) => { $(sel).setAttribute('aria-invalid', ok ? 'false' : 'true'); if (!ok) bad.push(sel); };
-    const v = (sel) => $(sel).value.trim();
-    mark('#u_lpburn', !v('#u_lpburn') || SIG_OK.test(v('#u_lpburn')));
-    mark('#u_lplock', !v('#u_lplock') || SIG_OK.test(v('#u_lplock')));
-    mark('#u_vesting', !v('#u_vesting') || ADDR_OK.test(v('#u_vesting')));
-    mark('#u_devwallets', $('#u_devwallets').value.split(',').map((x) => x.trim()).filter(Boolean).every((x) => ADDR_OK.test(x)));
-    const LBL = { '#u_lpburn': 'LP burn needs a transaction signature', '#u_lplock': 'LP lock needs a transaction signature', '#u_vesting': 'vesting needs an account address', '#u_devwallets': 'dev wallets need Solana addresses, comma separated' };
-    const out = bad.map((x) => LBL[x]);
-    const HOST = { '#u_twitter': /^(www\.)?(x|twitter)\.com$/i, '#u_telegram': /^(t\.me|telegram\.me)$/i, '#u_website': /^[^.]+(\.[^.]+)+$/ };
-    const NEEDS_PATH = { '#u_twitter': true, '#u_telegram': true };
-    const NAME = { '#u_twitter': 'X needs a profile link like https://x.com/yourname', '#u_telegram': 'Telegram needs a link like https://t.me/yourgroup', '#u_website': 'website needs a full https:// address' };
-    const linkErr = [];
-    for (const sel of Object.keys(HOST)) {
-      const val = v(sel); let ok = !val;
-      if (val) { try { const u = new URL(val); ok = !/\s/.test(val) && u.protocol === 'https:' && HOST[sel].test(u.hostname) && (!NEEDS_PATH[sel] || u.pathname.replace(/\/+$/, '').length > 1); } catch (e) { ok = false; } }
-      $(sel).setAttribute('aria-invalid', ok ? 'false' : 'true');
-      if (!ok) linkErr.push(NAME[sel]);
-    }
-    out.unshift(...linkErr);
-    if ($('#u_note').value.length > 280) out.push(`the note is ${$('#u_note').value.length} characters, 280 max`);
-    if (!v('#u_twitter') && !v('#u_telegram') && !v('#u_website') && !v('#u_note')) out.push('add at least one link or a note');
-    else {
-      const pre = window.__pre || {}, cl = claimsFromForm();
-      const same = ['twitter', 'telegram', 'website'].every((k) => (pre[k] || '') === v('#u_' + k)) && !v('#u_note') && !cl.lpBurn && !cl.lpLock && !cl.vesting && !cl.devWallets.length;
-      if (same) out.push('these are the links readers already see; change a link or add a note to publish an update');
-    }
-    return out;
-  }
+  /* creator update: the rules and the signing steps are in publish.js, this part reads the fields and paints the answers */
+  const FIELDS = { twitter: '#u_twitter', telegram: '#u_telegram', website: '#u_website', note: '#u_note', lpBurn: '#u_lpburn', lpLock: '#u_lplock', vesting: '#u_vesting', devWallets: '#u_devwallets' };
+  const formValues = () => Object.fromEntries(Object.entries(FIELDS).map(([k, sel]) => [k, $(sel).value]));
+  const memoText = () => OpenDexPublish.memoText(formValues(), window.__card && window.__card.mint);
   function updateMemo() {
-    const probs = claimProblems();
-    $('#claimErr').hidden = !probs.length;
-    const m = memoText();
-    const n0 = new TextEncoder().encode(m).length;
-    if (n0 > 566) probs.push(`the memo is ${n0} bytes; one transaction fits 566, so cut ${n0 - 566} bytes from the note or links`);
-    const onlySame = probs.length === 1 && /^these are the links readers already see/.test(probs[0]);
-    $('#claimErr').className = 'hint err' + (onlySame ? ' soft' : '');
-    $('#claimErr').textContent = onlySame ? 'Change a link or add a note to publish an update; these are the links readers already see.' : probs.length ? 'Before signing: ' + probs.join('; ') + '.' : '';
-    $('#claimErr').hidden = !probs.length;
-    $('#signBtn').disabled = !!probs.length;
-    const n = new TextEncoder().encode(m).length;
-    $('#memoPreview').innerHTML = `${esc(m)}\n<span class="n">${n} / 566 bytes</span>`;
+    const r = OpenDexPublish.review(formValues(), window.__pre, window.__card && window.__card.mint);
+    for (const [k, sel] of Object.entries(FIELDS)) if (k !== 'note') $(sel).setAttribute('aria-invalid', String(r.invalid.includes(k)));
+    $('#claimErr').className = 'hint err' + (r.soft ? ' soft' : '');
+    $('#claimErr').textContent = r.message;
+    $('#claimErr').hidden = !r.message;
+    $('#signBtn').disabled = !!r.message;
+    $('#memoPreview').innerHTML = `${esc(r.memo)}\n<span class="n">${r.bytes} / ${OpenDex.MEMO_MAX_BYTES} bytes</span>`;
   }
-  ['#u_twitter', '#u_telegram', '#u_website', '#u_note', '#u_lpburn', '#u_lplock', '#u_vesting', '#u_devwallets'].forEach((s) => $(s).addEventListener('input', updateMemo));
+  Object.values(FIELDS).forEach((s) => $(s).addEventListener('input', updateMemo));
   $('#u_note').addEventListener('input', () => { const n = $('#u_note'); if (n.value.length > 280) n.value = n.value.slice(0, 280); });
   $('#copyMemo').addEventListener('click', () => copyText(memoText(), 'memo copied', $('#memoPreview')));
   try { updateMemo(); } catch (e) {}
@@ -735,58 +679,26 @@
     return window.solanaWeb3;
   }
   $('#signBtn').addEventListener('click', async () => {
-    const msg = $('#walletMsg');
-    try {
-      const provider = window.solana || (window.phantom && window.phantom.solana);
-      msg.className = '';
-      if (!provider) { msg.className = 'err'; msg.innerHTML = 'No Solana wallet found in this browser. Install <a href="https://phantom.com/download" target="_blank" rel="noopener">Phantom</a>, or press copy memo and send it from the deployer wallet with any tool that can add an SPL Memo.'; return; }
-      const memo = memoText();
-      if (new TextEncoder().encode(memo).length > OpenDex.MEMO_MAX_BYTES) { msg.className = 'err'; msg.textContent = 'memo too long for one transaction; shorten links or note'; return; } // bytes, not characters
-      msg.textContent = 'loading web3…';
-      const w3 = await loadWeb3();
-      const card = window.__card;
-      const want = card && card.creatorWallet;
-      let { publicKey } = await provider.connect();
-      if (want && publicKey.toBase58() !== want) {
-        // wrong account: drop the trusted connection so the wallet shows its account picker again
-        msg.className = 'err'; msg.textContent = `${short(publicKey.toBase58())} is not the creator wallet; pick ${short(want)} in the wallet popup`;
-        try { await provider.disconnect(); } catch (e) {}
-        ({ publicKey } = await provider.connect());
-      }
-      if (want && publicKey.toBase58() !== want) {
-        msg.className = 'err'; msg.textContent = `signing with ${short(publicKey.toBase58())}, not the creator wallet ${short(want)}; readers will ignore this memo`;
-      } else { msg.className = ''; }
-      const conn = new w3.Connection($('#rpc').value.trim() || OpenDex.DEFAULT_RPC, 'confirmed');
-      const ix = new w3.TransactionInstruction({ keys: [], programId: new w3.PublicKey(OpenDex.MEMO_PROGRAM), data: new TextEncoder().encode(memo) });
-      // 0-lamport transfer to the inbox: makes this update discoverable through getSignaturesForAddress(INBOX)
-      const inbox = w3.SystemProgram.transfer({ fromPubkey: publicKey, toPubkey: new w3.PublicKey(OpenDex.INBOX), lamports: 0 });
-      const tx = new w3.Transaction().add(ix, inbox);
-      tx.feePayer = publicKey;
-      tx.recentBlockhash = (await conn.getLatestBlockhash()).blockhash;
-      msg.textContent = (msg.textContent ? msg.textContent + ' · ' : '') + 'approve in wallet…';
-      const { signature } = await provider.signAndSendTransaction(tx);
-      const txLink = `<a href="https://solscan.io/tx/${esc(signature)}" target="_blank" rel="noopener">tx ${esc(short(signature))}</a>`;
-      const done = $('#sent');
-      done.hidden = false;
-      done.innerHTML = `<b>signed and sent.</b> ${txLink} · waiting for confirmation…`;
-      done.scrollIntoView({ block: 'center' });
-      toast('memo sent');
-      msg.textContent = '';
-      try {
-        await conn.confirmTransaction({ signature, ...(await conn.getLatestBlockhash()) }, 'confirmed');
-        done.innerHTML = `<b>confirmed.</b> ${txLink} · rebuilding the card to check it reads the update…`;
-        window.__keepSent = true; try { await run(card.mint, { fresh: true }); } finally { window.__keepSent = false; }
-        // say "shows" only when the rebuilt card really carries this memo; history readers can lag a confirmed tx
-        const shown = window.__card && window.__card.creator && window.__card.creator.signature === signature;
-        done.innerHTML = shown
-          ? `<b>confirmed.</b> ${txLink} · the card above now shows this update as creator-signed.`
-          : `<b>confirmed.</b> ${txLink} · the card above does not show it yet: transaction history can lag a minute behind. Reload the card then.`;
-        $('#card').scrollIntoView({ block: 'start' });
-        toast(shown ? 'card rebuilt' : 'confirmed, card not updated yet');
-      } catch (e) {
-        done.innerHTML = `<b>sent.</b> ${txLink} · confirmation not seen yet (${esc(String(e.message || e))}); reload the card in a minute.`;
-      }
-    } catch (e) { msg.className = 'err'; msg.textContent = String(e.message || e); }
+    const msg = $('#walletMsg'), done = $('#sent');
+    const provider = window.solana || (window.phantom && window.phantom.solana);
+    if (!provider) { msg.className = 'err'; msg.innerHTML = 'No Solana wallet found in this browser. Install <a href="https://phantom.com/download" target="_blank" rel="noopener">Phantom</a>, or press copy memo and send it from the deployer wallet with any tool that can add an SPL Memo.'; return; }
+    await OpenDexPublish.publish({
+      provider, loadWeb3, memo: memoText(), card: window.__card, rpc: $('#rpc').value.trim(),
+      rebuild: async (mint) => {
+        window.__keepSent = true;
+        try { await run(mint, { fresh: true }); } finally { window.__keepSent = false; }
+        return window.__card;
+      },
+      ui: {
+        status: (text, isError) => { msg.className = isError ? 'err' : ''; msg.textContent = text; },
+        sent: (html, step) => {
+          done.hidden = false; done.innerHTML = html;
+          if (step === 'sent') done.scrollIntoView({ block: 'center' });
+          if (step === 'done') $('#card').scrollIntoView({ block: 'start' });
+        },
+        toast,
+      },
+    });
   });
 })();
 </script>
