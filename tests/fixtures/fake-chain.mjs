@@ -9,7 +9,7 @@ export const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 export const TOKEN_2022 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
 
 const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
-const b58 = (bytes) => {
+export const b58 = (bytes) => {
   let n = 0n;
   for (const b of bytes) n = (n << 8n) | BigInt(b);
   let s = '';

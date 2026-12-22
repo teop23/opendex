@@ -2,7 +2,7 @@
    Every RPC and HTTP answer is hand-built in tests/fixtures/fake-chain.mjs. No network. */
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { OpenDex, RPC, addr, sig, memoIx, burnIx, tx, bal, rawAccount, memoText, memoTx, mintAccount, installFake, TOKEN_2022, TOKEN_LEGACY } from './fixtures/fake-chain.mjs';
+import { b58, OpenDex, RPC, addr, sig, memoIx, burnIx, tx, bal, rawAccount, memoText, memoTx, mintAccount, installFake, TOKEN_2022, TOKEN_LEGACY } from './fixtures/fake-chain.mjs';
 
 const { memoFor, verifyClaims, creatorUpdate, feed, linkLabel, MEMO_PREFIX, INBOX } = OpenDex;
 const CREATOR = addr(1);
@@ -528,6 +528,84 @@ describe('verifyClaims: lpLock must deposit this token\'s LP into a lock contrac
     const out = await tiedWith({ txs: { [S]: tx({ payer: CREATOR, keys: [RAY_LOCK] }) }, raw: { [POOL]: pumpPool() } }, { lpLock: S });
     assert.equal(out.lpLock.ok, true);
     assert.equal(out.lpLock.forToken, undefined);
+  });
+  // a Streamflow vault is a token account that owns itself; the contract next to it names the mint and the vault
+  const stream = (mint, vault) => rawAccount(STREAMFLOW, 1104, { 177: mint, 209: vault });
+  it('LP deposited to the vault of a Streamflow contract for that LP is verified', async () => {
+    const out = await tiedWith({ txs: lockTx(TA, { keys: [TA, ESCROW] }), raw: { [POOL]: pumpPool(), [ESCROW]: stream(LP, TA) } }, { lpLock: S });
+    assert.equal(out.lpLock.forToken, true);
+    assert.match(out.lpLock.why, /in Streamflow, 5% of the pool's LP$/);
+  });
+  it('a Streamflow contract that names another vault or another mint does not count', async () => {
+    for (const contract of [stream(LP, addr(75)), stream(MINT2, TA)]) {
+      const out = await tiedWith({ txs: lockTx(TA, { keys: [TA, ESCROW] }), raw: { [POOL]: pumpPool(), [ESCROW]: contract } }, { lpLock: S });
+      assert.equal(out.lpLock.ok, true);
+      assert.equal(out.lpLock.forToken, undefined);
+      fake.restore(); fake = null;
+    }
+  });
+});
+
+describe('verifyClaims: lpLock on Meteora DAMM v2, where a lock is an instruction and no LP token exists', () => {
+  const S = sig(15);
+  const DAMM2 = 'cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG';
+  const FOREVER = [165, 176, 125, 6, 231, 171, 186, 213], TIMED = [227, 62, 2, 252, 247, 10, 171, 185], INNER = [72, 19, 49, 204, 18, 122, 23, 90];
+  const u128 = (n) => Array.from({ length: 16 }, (_, i) => Number((BigInt(n) >> BigInt(8 * i)) & 255n));
+  const pool2 = (total, a = MINT, b = WSOL) => { const p = rawAccount(DAMM2, 1112, { 168: a, 200: b }); p.data.set(u128(total), 360); return p; };
+  const lockIx = (disc, amount, pool = POOL) => ({ programId: DAMM2, accounts: [pool, addr(76)], data: b58([...disc, ...u128(amount)]) });
+  const BIG = 1n << 100n; // real amounts do not fit in 64 bits
+  const check = async (ixs, raw, extra = {}, ctx) => {
+    const out = await tiedWith({ txs: { [S]: tx({ payer: CREATOR, ixs, ...extra }) }, raw }, { lpLock: S }, ctx);
+    fake.restore(); fake = null;
+    return out.lpLock;
+  };
+  it('a permanent lock of a listed pool of this token is verified, with its share; the token can be on either side', async () => {
+    for (const pool of [pool2(BIG * 4n), pool2(BIG * 4n, WSOL, MINT)]) {
+      const r = await check([lockIx(FOREVER, BIG)], { [POOL]: pool });
+      assert.equal(r.forToken, true);
+      assert.match(r.why, /^locked liquidity of this token's Meteora DAMM v2 pool \S+ for good, 25% of the pool's liquidity$/);
+    }
+  });
+  it('a lock made by another program (a launchpad migration) counts, and locks of the same pool add up', async () => {
+    const r = await check([{ programId: addr(60) }], { [POOL]: pool2(BIG * 2n) }, { inner: [lockIx(FOREVER, BIG), lockIx(FOREVER, BIG)] });
+    assert.equal(r.forToken, true);
+    assert.match(r.why, /, 100% of the pool's liquidity$/);
+  });
+  it('under 1% of the pool, or a share that cannot be told, is not verified', async () => {
+    assert.match((await check([lockIx(FOREVER, BIG)], { [POOL]: pool2(BIG * 101n) })).why, /too little to count$/);
+    for (const total of [BIG * 101n, 0n, BIG - 1n]) {
+      const r = await check([lockIx(FOREVER, BIG)], { [POOL]: pool2(total) });
+      assert.equal(r.ok, true);
+      assert.equal(r.forToken, undefined);
+    }
+  });
+  it('a lock that ends is named as such, never verified', async () => {
+    for (const disc of [TIMED, INNER]) {
+      // its data is longer than a public key: a schedule, not one amount
+      const r = await check([{ ...lockIx(disc, BIG), data: b58([...disc, ...u128(BIG), ...u128(BIG), ...u128(BIG), 1, 0]) }], { [POOL]: pool2(BIG) });
+      assert.equal(r.ok, true);
+      assert.equal(r.forToken, undefined);
+      assert.match(r.why, /locked for a time; how much and until when is not checked$/);
+    }
+  });
+  it('a lock of a pool that does not trade this token fails; an unlisted pool of this token only exists', async () => {
+    const other = await check([lockIx(FOREVER, BIG, POOL_B)], { [POOL]: pool2(BIG), [POOL_B]: pool2(BIG, MINT2) });
+    assert.equal(other.ok, false);
+    assert.match(other.why, /does not trade this token$/);
+    const unlisted = await check([lockIx(FOREVER, BIG, POOL_B)], { [POOL]: pool2(BIG), [POOL_B]: pool2(BIG) });
+    assert.equal(unlisted.ok, true);
+    assert.equal(unlisted.forToken, undefined);
+  });
+  it('the same bytes sent to another program, or a pool account another program owns, are not trusted', async () => {
+    const wrongProgram = await check([{ ...lockIx(FOREVER, BIG), programId: addr(61) }], { [POOL]: pool2(BIG) });
+    assert.equal(wrongProgram.forToken, undefined);
+    const fakePool = await check([lockIx(FOREVER, BIG)], { [POOL]: { ...pool2(BIG), owner: addr(61) } });
+    assert.equal(fakePool.ok, false);
+  });
+  it('other instructions of the program, such as adding liquidity, are not locks', async () => {
+    const r = await check([lockIx([1, 2, 3, 4, 5, 6, 7, 8], BIG)], { [POOL]: pool2(BIG) });
+    assert.equal(r.forToken, undefined);
+    assert.match(r.why, /^transaction exists/);
   });
 });
 
