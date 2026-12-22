@@ -325,16 +325,18 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
   /* Claims are the part of a memo that can be checked on-chain. Self-reported links are not a signal;
      a claim that points to a real burn, lock or vesting contract is. A claim that fails verification is reported as such
      so readers can treat it as a skip flag. A claim counts as verified only when its result carries forToken: the burn,
-     lock or vesting contract was read and concerns this token. ok:true without forToken means only that the transaction
-     or account exists (an unknown lock program, or this token's pools could not be listed).
+     lock or vesting contract was read and concerns this token, and a burn or lock covers at least MIN_SHARE of the pool's LP.
+     ok:true without forToken means only that the transaction or account exists (an unknown lock program, a tiny amount,
+     or this token's pools could not be listed).
      Program ids and byte offsets below were each checked against a real mainnet account. */
   const SIG_RE = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/;
   const shortKey = (a) => (a ? String(a).slice(0, 4) + '…' + String(a).slice(-4) : '');
-  // pool programs whose pools have a fungible LP token: offsets of the LP mint and of the two traded mints in the raw pool account
+  // pool programs whose pools have a fungible LP token: offsets of the LP mint, of the two traded mints and of the pool's own count of
+  // all LP (u64, not reduced when LP is burned by hand; Meteora keeps none) in the raw pool account
   const LP_POOLS = {
-    '675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8': { name: 'Raydium AMM v4', lp: 464, a: 400, b: 432 },
-    'CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C': { name: 'Raydium CPMM', lp: 136, a: 168, b: 200 },
-    'pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA': { name: 'PumpSwap', lp: 107, a: 43, b: 75 },
+    '675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8': { name: 'Raydium AMM v4', lp: 464, a: 400, b: 432, total: 720 },
+    'CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C': { name: 'Raydium CPMM', lp: 136, a: 168, b: 200, total: 333 },
+    'pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA': { name: 'PumpSwap', lp: 107, a: 43, b: 75, total: 203 },
     'Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB': { name: 'Meteora DAMM v1', lp: 8, a: 40, b: 72 },
   };
   const RAYDIUM_LOCK = 'LockrWmn6K5twhz3y9w1dQERbmgSaRkfnTeTKbpofwE';
@@ -349,6 +351,9 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
     CChTq6PthWU82YZkbveA3WDf7s97BWhBK4Vx9bmsT743: { name: 'Bonfida vesting', mint: 32, fits: (d) => d.length >= 65 && (d.length - 65) % 16 === 0 },
   };
   const keyAt = (d, off) => (d.length >= off + 32 ? b58encode(d.subarray(off, off + 32)) : null);
+  const u64At = (d, off) => (d.length >= off + 8 ? new DataView(d.buffer, d.byteOffset).getBigUint64(off, true) : null);
+  const MINT_SUPPLY = 36; // offset of the supply in a token mint account
+  const MIN_SHARE = 1; // percent of a pool's LP: a burn or lock below this protects nothing, so it is never counted as verified
   // raw accounts by address, null where none exists
   const rawAccounts = async (rpcUrl, list) => {
     const r = await rpc(rpcUrl, 'getMultipleAccounts', [list, { encoding: 'base64' }]);
@@ -380,10 +385,22 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
         const v = acc[a], L = v && LP_POOLS[v.owner];
         if (!L) continue;
         const lp = keyAt(v.data, L.lp);
-        if (lp && (keyAt(v.data, L.a) === mint || keyAt(v.data, L.b) === mint)) found.push({ pool: a, lpMint: lp, name: L.name });
+        if (lp && (keyAt(v.data, L.a) === mint || keyAt(v.data, L.b) === mint)) found.push({ pool: a, lpMint: lp, name: L.name, total: L.total ? u64At(v.data, L.total) : null, counted: !!L.total });
       }
       return found;
     })());
+    /* Percent of the pool's LP, as of now, that `amount` raw units are; null when it cannot be told. A pool program that keeps no
+       count (Meteora) is measured against the LP mint supply, to which a burned amount is added back. Throws when the RPC fails. */
+    const lpShare = async (p, amount, wasBurned) => {
+      let total = p.total;
+      if (!p.counted) {
+        const m = (await rawAccounts(rpcUrl, [p.lpMint]))[p.lpMint];
+        total = m ? u64At(m.data, MINT_SUPPLY) : null;
+        if (total !== null && wasBurned) total += amount;
+      }
+      return total && amount <= total ? Number((amount * 1000000n) / total) / 10000 : null;
+    };
+    const shareText = (pct) => (pct === null ? 'what share of the pool that is could not be read' : `${pct < 0.01 ? 'under 0.01' : +pct.toFixed(2)}% of the pool's LP${pct < MIN_SHARE ? ', too little to count' : ''}`);
     const txClaim = async (sig, isBurn) => {
       sig = String(sig);
       if (!SIG_RE.test(sig)) return { value: sig, ok: false, why: 'not a signature' };
@@ -405,17 +422,39 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
         const burns = ixs.filter((ix) => (ix.program === 'spl-token' || ix.program === 'spl-token-2022') && ix.parsed && /^burn/.test(ix.parsed.type || ''));
         // raw base-unit amount as a string integer: `amount` on burn, `tokenAmount.amount` on burnChecked; compared as BigInt, never as a float
         const rawAmount = (ix) => { const i = ix.parsed.info || {}; const a = i.amount != null ? i.amount : i.tokenAmount && i.tokenAmount.amount; return typeof a === 'string' && /^\d+$/.test(a) ? BigInt(a) : 0n; };
-        const live = burns.filter((ix) => rawAmount(ix) > 0n);
-        if (!live.length) return no(burns.length ? 'token burn of zero in this transaction' : 'no token burn in this transaction');
+        const nonzero = burns.filter((ix) => rawAmount(ix) > 0n);
+        if (!nonzero.length) return no(burns.length ? 'token burn of zero in this transaction' : 'no token burn in this transaction');
+        // a pool program burns LP itself when liquidity is taken out: the opposite of burning LP to lock it
+        const withdrawn = new Set();
+        for (const g of (tx.meta && tx.meta.innerInstructions) || []) {
+          const at = [null, tx.transaction.message.instructions[g.index]]; // the last instruction seen at each call depth; 1 is the outer one
+          for (const ix of g.instructions || []) {
+            const depth = ix.stackHeight || 2;
+            at[depth] = ix;
+            if (at[depth - 1] && LP_POOLS[at[depth - 1].programId]) withdrawn.add(ix);
+          }
+        }
+        const live = nonzero.filter((ix) => !withdrawn.has(ix));
+        const WITHDRAWN = 'liquidity was withdrawn from a pool in this transaction, which is not an LP burn';
+        if (!live.length) return no(WITHDRAWN);
         const amt = (ix) => { const i = ix.parsed.info; return (i.tokenAmount && i.tokenAmount.uiAmountString) || i.amount || (i.tokenAmount && i.tokenAmount.amount) || ''; };
         const burned = (ix) => ix.parsed.info.mint || null;
         if (mint && live.every((ix) => burned(ix) === mint)) return no('burned the token itself, not an LP token');
         let pools;
         try { pools = await lpPools(); } catch (e) { return { value: sig, ok: null, why: 'rpc: ' + (e.message || e) }; }
+        let small = null;
         for (const ix of live) {
           const p = pools && pools.find((q) => q.lpMint === burned(ix));
-          if (p) return yes(`burned ${amt(ix)} LP of this token's ${p.name} pool ${shortKey(p.pool)}`, true);
+          if (!p) continue;
+          let pct;
+          try { pct = await lpShare(p, rawAmount(ix), true); } catch (e) { return { value: sig, ok: null, why: 'rpc: ' + (e.message || e) }; }
+          const why = `burned ${amt(ix)} LP of this token's ${p.name} pool ${shortKey(p.pool)}, ${shareText(pct)}`;
+          if (pct !== null && pct >= MIN_SHARE) return yes(why, true);
+          small = small || why;
         }
+        if (small) return yes(small);
+        // the burns left over belong to the withdrawal too (Meteora also burns its vaults' own tokens)
+        if (withdrawn.size) return no(WITHDRAWN);
         const first = live.find((ix) => burned(ix) !== mint) || live[0];
         if (!pools) return yes(`burned ${amt(first)} of ${shortKey(burned(first) || first.parsed.info.account || '')}; which pool that token belongs to is not checked`);
         if (!pools.length) return yes(`burned ${amt(first)} of ${shortKey(burned(first) || '')}; no pool with an LP token is listed for this token, so which pool is not checked`);
@@ -434,18 +473,25 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
         if (keys.includes(RAYDIUM_LOCK) || ixs.some((ix) => ix.programId === RAYDIUM_LOCK)) return yes('Raydium lock transaction with no LP tokens of this token in it (a position lock); which pool is not checked');
         return no("no LP token of this token's pools was deposited in this transaction");
       }
-      const lp = ({ b, p }) => `${(b.uiTokenAmount && b.uiTokenAmount.uiAmountString) || rawOf(b) - (pre[b.accountIndex] || 0n)} LP of this token's ${p.name} pool ${shortKey(p.pool)}`;
+      // the amount this transaction added; the lock account may already hold LP other people locked
+      const added = ({ b }) => rawOf(b) - (pre[b.accountIndex] || 0n);
+      const ui = (raw, dec) => { const s = String(raw).padStart(dec + 1, '0'); return dec ? `${s.slice(0, -dec)}.${s.slice(-dec)}`.replace(/\.?0+$/, '') : s; };
+      const locked = async (d, where) => {
+        let pct;
+        try { pct = await lpShare(d.p, added(d), false); } catch (e) { return { value: sig, ok: null, why: 'rpc: ' + (e.message || e) }; }
+        return yes(`locked ${ui(added(d), (d.b.uiTokenAmount && d.b.uiTokenAmount.decimals) || 0)} LP of this token's ${d.p.name} pool ${shortKey(d.p.pool)} in ${where}, ${shareText(pct)}`, pct !== null && pct >= MIN_SHARE);
+      };
       const raydium = deposits.find(({ b }) => b.owner === RAYDIUM_CPMM_LOCK_AUTH);
-      if (raydium) return yes(`locked ${lp(raydium)} in Raydium Burn & Earn`, true);
+      if (raydium) return locked(raydium, 'Raydium Burn & Earn');
       const owners = [...new Set(deposits.map(({ b }) => b.owner).filter((o) => typeof o === 'string' && isAddress(o)))].slice(0, 20);
       let acc;
       try { acc = owners.length ? await rawAccounts(rpcUrl, owners) : {}; } catch (e) { return { value: sig, ok: null, why: 'rpc: ' + (e.message || e) }; }
       for (const d of deposits) {
         const v = acc[d.b.owner];
         if (!v) continue;
-        if (v.owner === METEORA_DAMM1 && v.data.length === 160 && keyAt(v.data, 8) === d.p.pool) return yes(`locked ${lp(d)} in a Meteora lock escrow`, true);
+        if (v.owner === METEORA_DAMM1 && v.data.length === 160 && keyAt(v.data, 8) === d.p.pool) return locked(d, 'a Meteora lock escrow');
         const V = VESTING[v.owner];
-        if (V && V.fits(v.data) && keyAt(v.data, V.mint) === d.b.mint) return yes(`locked ${lp(d)} in ${V.name}`, true);
+        if (V && V.fits(v.data) && keyAt(v.data, V.mint) === d.b.mint) return locked(d, V.name);
       }
       return yes("LP of this token's pool moved in this transaction, but not into a lock contract opendex can read");
     };

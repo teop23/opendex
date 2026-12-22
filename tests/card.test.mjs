@@ -414,13 +414,13 @@ const tied = () => ({ value: 'x', ok: true, forToken: true, why: '' });
   it('claims not tied to this token only prove something exists: alone they never read "verified on-chain"', () => {
     const v = verdict({ creator: { claims: { lpLock: claim(true), vesting: claim(true) } } });
     assert.equal(v.key, 'signed');
-    assert.equal(v.detail, '2 claims point to things that exist; whether they concern this token is not checked');
+    assert.equal(v.detail, '2 claims point to things that exist, not proven for this token');
     assert.doesNotMatch(v.detail, /verified/);
   });
   it('next to a verified burn, an untied lpLock is named as existing, not counted as verified', () => {
     const v = verdict({ creator: { claims: { lpBurn: tied(), lpLock: claim(true) } } });
     assert.equal(v.key, 'verified');
-    assert.equal(v.detail, '1/1 claims verified on-chain; 1 more exists, not checked against this token');
+    assert.equal(v.detail, '1/1 claims verified on-chain; 1 more exists, not proven for this token');
   });
   it('an lpLock transaction that does not exist still fails the verdict', () => {
     assert.equal(verdict({ creator: { claims: { lpLock: claim(false) } } }).key, 'failed');

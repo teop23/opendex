@@ -20,7 +20,7 @@
       const exists = flat.filter((x) => x.ok === true && x.k !== 'devWallets' && x.forToken !== true).length;
       const cl = flat.filter((x) => x.ok === false || (x.ok === true && x.forToken === true));
       const failed = cl.filter((x) => x.ok === false).length;
-      const existsTxt = exists ? ` <span class="df-muted">(${exists} claim${exists > 1 ? 's exist' : ' exists'}, not checked against this token)</span>` : '';
+      const existsTxt = exists ? ` <span class="df-muted">(${exists} claim${exists > 1 ? 's exist' : ' exists'}, not proven for this token)</span>` : '';
       items.push(`<span class="df-ok">creator-signed update</span> <a href="https://solscan.io/tx/${esc(c.creator.signature)}" target="_blank" rel="noopener">tx ${esc(short(c.creator.signature))}</a>` +
         (cl.length ? ` · claims ${cl.length - failed}/${cl.length} verified` + (failed ? ` <span class="df-bad">(${failed} FAILED: skip)</span>` : '') + existsTxt : exists ? existsTxt : ' <span class="df-muted">(links only, no on-chain claims)</span>'));
     } else if (c.creatorWallet && c.errors && c.errors.creator) {

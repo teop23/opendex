@@ -46,9 +46,9 @@ export function verdict(card) {
   const exists = flat.filter((x) => x.ok === true && x.existsOnly).length;
   const open = flat.filter((x) => x.ok === null).length; // lookup failed: neither verified nor failed
   if (failed) return { key: 'failed', text: 'CLAIM FAILED', detail: `${failed} of ${failed + verified + exists} on-chain claims do not check out` };
-  const tail = (exists ? `; ${exists} more exist${exists > 1 ? '' : 's'}, not checked against this token` : '') + (open ? `, ${open} could not be checked` : '');
+  const tail = (exists ? `; ${exists} more exist${exists > 1 ? '' : 's'}, not proven for this token` : '') + (open ? `, ${open} could not be checked` : '');
   if (verified) return { key: 'verified', text: 'CREATOR SIGNED', detail: `${verified}/${verified} claims verified on-chain${tail}` };
-  if (exists) return { key: 'signed', text: 'CREATOR SIGNED', detail: `${exists} claim${exists > 1 ? 's point' : ' points'} to ${exists > 1 ? 'things that exist' : 'something that exists'}; whether ${exists > 1 ? 'they concern' : 'it concerns'} this token is not checked${open ? `, ${open} could not be checked` : ''}` };
+  if (exists) return { key: 'signed', text: 'CREATOR SIGNED', detail: `${exists} claim${exists > 1 ? 's point' : ' points'} to ${exists > 1 ? 'things that exist' : 'something that exists'}, not proven for this token${open ? `, ${open} could not be checked` : ''}` };
   if (open) return { key: 'signed', text: 'CREATOR SIGNED', detail: `${open} on-chain claim${open > 1 ? 's' : ''} could not be checked` };
   return { key: 'signed', text: 'CREATOR SIGNED', detail: 'links only, no on-chain claims' };
 }
