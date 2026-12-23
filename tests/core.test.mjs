@@ -478,6 +478,24 @@ describe('verifyClaims: lpLock must deposit this token\'s LP into a lock contrac
   const lockTx = (owner, { amount = 500, before = null, mint = LP, keys = [TA], ixs = [] } = {}) => ({
     [S]: tx({ payer: CREATOR, ixs, keys, pre: before === null ? [] : [bal(1, mint, owner, before)], post: [bal(1, mint, owner, amount)] }),
   });
+  const held = (n) => ({ [TA]: withU64(rawAccount(TOKEN_LEGACY, 165), 64, n) }); // the lock's token account as it is now
+  it('fees taken out of a Raydium lock leave it verified: the share is of what is still locked', async () => {
+    const left = withU64(rawAccount(RAY_LOCK, 256, { 64: POOL }, [25, 10, 238, 197, 207, 234, 73, 22]), 8, 480);
+    const out = await tiedWith({ txs: lockTx(RAY_CPMM_LOCK_AUTH, { keys: [TA, ESCROW] }), raw: { [POOL]: cpmmPool(480), [ESCROW]: left } }, { lpLock: S });
+    assert.equal(out.lpLock.forToken, true); // 500 locked, 480 left, and the pool counts 480
+    assert.match(out.lpLock.why, /, 100% of the pool's LP$/);
+  });
+  it('LP that has left an escrow since is not counted', async () => {
+    const at = async (now) => { const out = await tiedWith({ txs: lockTx(ESCROW), raw: { [POOL]: pumpPool(), [ESCROW]: rawAccount(JUP_LOCK, 296, { 40: LP }, JUP_DISC), ...now } }, { lpLock: S }); fake.restore(); fake = null; return out.lpLock; };
+    for (const gone of [held(0), {}]) {
+      const r = await at(gone);
+      assert.equal(r.ok, true);
+      assert.equal(r.forToken, undefined);
+      assert.match(r.why, /none of it is there any more$/);
+    }
+    assert.match((await at(held(200))).why, /, 2% of the pool's LP$/);
+    assert.match((await at(held(9000))).why, /, 5% of the pool's LP$/); // others may have added to it
+  });
   it('CPMM LP deposited to the Raydium Burn & Earn lock authority is verified for this token', async () => {
     const out = await tiedWith({ txs: lockTx(RAY_CPMM_LOCK_AUTH), raw: { [POOL]: cpmmPool() } }, { lpLock: S });
     assert.equal(out.lpLock.forToken, true);
@@ -491,7 +509,7 @@ describe('verifyClaims: lpLock must deposit this token\'s LP into a lock contrac
   });
   it('LP deposited to a Meteora lock escrow for this pool is verified', async () => {
     const pool = rawAccount(METEORA, 1387, { 8: LP, 40: MINT, 72: WSOL });
-    const out = await tiedWith({ txs: lockTx(ESCROW), raw: { [POOL]: pool, [ESCROW]: rawAccount(METEORA, 160, { 8: POOL }), [LP]: lpMintAcc(1000) } }, { lpLock: S });
+    const out = await tiedWith({ txs: lockTx(ESCROW), raw: { [POOL]: pool, [ESCROW]: rawAccount(METEORA, 160, { 8: POOL }), [LP]: lpMintAcc(1000), ...held(500) } }, { lpLock: S });
     assert.equal(out.lpLock.forToken, true);
     assert.match(out.lpLock.why, /Meteora lock escrow, 50% of the pool's LP$/);
   });
@@ -501,7 +519,7 @@ describe('verifyClaims: lpLock must deposit this token\'s LP into a lock contrac
     assert.equal(out.lpLock.forToken, undefined);
   });
   it('LP deposited to a Jupiter Lock escrow that names the LP mint is verified', async () => {
-    const out = await tiedWith({ txs: lockTx(ESCROW), raw: { [POOL]: pumpPool(), [ESCROW]: rawAccount(JUP_LOCK, 296, { 40: LP }, JUP_DISC) } }, { lpLock: S });
+    const out = await tiedWith({ txs: lockTx(ESCROW), raw: { [POOL]: pumpPool(), [ESCROW]: rawAccount(JUP_LOCK, 296, { 40: LP }, JUP_DISC), ...held(500) } }, { lpLock: S });
     assert.equal(out.lpLock.forToken, true);
     assert.match(out.lpLock.why, /in Jupiter Lock, 5% of the pool's LP$/);
   });
@@ -524,7 +542,7 @@ describe('verifyClaims: lpLock must deposit this token\'s LP into a lock contrac
     const out = await tiedWith({ txs: lockTx(RAY_CPMM_LOCK_AUTH, { amount: 100, before: 500 }), raw: { [POOL]: pumpPool() } }, { lpLock: S });
     assert.equal(out.lpLock.ok, false);
   });
-  it('a Raydium lock transaction with no LP tokens (a CLMM position lock) only exists, never fails', async () => {
+  it('a Raydium lock transaction with no LP tokens and no readable position lock only exists, never fails', async () => {
     const out = await tiedWith({ txs: { [S]: tx({ payer: CREATOR, keys: [RAY_LOCK] }) }, raw: { [POOL]: pumpPool() } }, { lpLock: S });
     assert.equal(out.lpLock.ok, true);
     assert.equal(out.lpLock.forToken, undefined);
@@ -532,7 +550,7 @@ describe('verifyClaims: lpLock must deposit this token\'s LP into a lock contrac
   // a Streamflow vault is a token account that owns itself; the contract next to it names the mint and the vault
   const stream = (mint, vault) => rawAccount(STREAMFLOW, 1104, { 177: mint, 209: vault });
   it('LP deposited to the vault of a Streamflow contract for that LP is verified', async () => {
-    const out = await tiedWith({ txs: lockTx(TA, { keys: [TA, ESCROW] }), raw: { [POOL]: pumpPool(), [ESCROW]: stream(LP, TA) } }, { lpLock: S });
+    const out = await tiedWith({ txs: lockTx(TA, { keys: [TA, ESCROW] }), raw: { [POOL]: pumpPool(), [ESCROW]: stream(LP, TA), ...held(500) } }, { lpLock: S });
     assert.equal(out.lpLock.forToken, true);
     assert.match(out.lpLock.why, /in Streamflow, 5% of the pool's LP$/);
   });
@@ -606,6 +624,65 @@ describe('verifyClaims: lpLock on Meteora DAMM v2, where a lock is an instructio
     const r = await check([lockIx([1, 2, 3, 4, 5, 6, 7, 8], BIG)], { [POOL]: pool2(BIG) });
     assert.equal(r.forToken, undefined);
     assert.match(r.why, /^transaction exists/);
+  });
+});
+
+describe('verifyClaims: lpLock on Raydium CLMM, where a lock hands over a position', () => {
+  const S = sig(16);
+  const CLMM = 'CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK';
+  const STATE = addr(77), POSITION = addr(78), VA = addr(82), VB = addr(83), FULL = [-443580, 443580];
+  const setU128 = (acc, off, n) => { withU64(acc, off, BigInt(n) & ((1n << 64n) - 1n)); return withU64(acc, off + 8, BigInt(n) >> 64n); };
+  const state = (pool = POOL, disc = [52, 23, 5, 7, 170, 90, 108, 213]) => rawAccount(RAY_LOCK, 241, { 41: pool, 73: POSITION }, disc);
+  // price 1, so both sides count the same: a full range position with liquidity L is worth 2L
+  const clmmPool = (a = MINT, b = WSOL) => setU128(rawAccount(CLMM, 1544, { 73: a, 105: b, 137: VA, 169: VB }), 253, 1n << 64n);
+  const position = (L, [low, high] = FULL, pool = POOL) => {
+    const p = setU128(rawAccount(CLMM, 281, { 41: pool }), 81, L), v = new DataView(p.data.buffer);
+    v.setInt32(73, low, true); v.setInt32(77, high, true);
+    return p;
+  };
+  const vault = (n) => withU64(rawAccount(TOKEN_LEGACY, 165), 64, n);
+  const world = (over = {}) => ({ [POOL]: clmmPool(), [STATE]: state(), [POSITION]: position(500000), [VA]: vault(1000000), [VB]: vault(1000000), ...over });
+  const check = async (raw, ctx) => {
+    const out = await tiedWith({ txs: { [S]: tx({ payer: CREATOR, keys: [RAY_LOCK, STATE] }) }, raw }, { lpLock: S }, ctx);
+    fake.restore(); fake = null;
+    return out.lpLock;
+  };
+  it('a locked position in a listed pool of this token is verified with its share of what the pool holds', async () => {
+    const r = await check(world());
+    assert.equal(r.forToken, true);
+    assert.match(r.why, /^a position in this token's Raydium CLMM pool \S+ is locked for good, 50% of the pool's value$/);
+  });
+  it('a tiny position in a narrow range does not count, however much liquidity it shows at the current price', async () => {
+    const r = await check(world({ [POSITION]: position(10000000, [-1, 1]) })); // 20 times the liquidity above, worth about 0.05% of the pool
+    assert.equal(r.ok, true);
+    assert.equal(r.forToken, undefined);
+    assert.match(r.why, /0\.05% of the pool's value, too little to count$/);
+  });
+  it('a position whose range the price has left still counts for what it holds', async () => {
+    for (const range of [[-20000, -10000], [10000, 20000]]) assert.equal((await check(world({ [POSITION]: position(500000, range) }))).forToken, true, String(range));
+  });
+  it('a position worth more than the pool holds, a missing vault or a missing position gives no share, so nothing is verified', async () => {
+    for (const over of [{ [POSITION]: position(5000000) }, { [VA]: null }, { [POSITION]: null }, { [POSITION]: position(500000, FULL, POOL_B) }, { [VA]: vault(0), [VB]: vault(0) }]) {
+      const r = await check(world(over));
+      assert.equal(r.ok, true);
+      assert.equal(r.forToken, undefined);
+      assert.match(r.why, /could not be read$/);
+    }
+  });
+  it('a position in a pool of another token fails; one in an unlisted pool of this token only exists', async () => {
+    const other = await check(world({ [POOL]: clmmPool(MINT2) }));
+    assert.equal(other.ok, false);
+    assert.match(other.why, /does not trade this token$/);
+    const unlisted = await check(world(), { mint: MINT, pools: [POOL_B] });
+    assert.equal(unlisted.ok, true);
+    assert.equal(unlisted.forToken, undefined);
+  });
+  it('a lock account another program owns, or without the right first bytes, is not trusted', async () => {
+    for (const s of [{ ...state(), owner: addr(61) }, state(POOL, [])]) {
+      const r = await check(world({ [STATE]: s }));
+      assert.equal(r.ok, true);
+      assert.equal(r.forToken, undefined);
+    }
   });
 });
 

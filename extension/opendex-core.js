@@ -351,12 +351,19 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
   const RAYDIUM_LOCK = 'LockrWmn6K5twhz3y9w1dQERbmgSaRkfnTeTKbpofwE';
   // Raydium Burn & Earn keeps locked CPMM LP in this PDA's token account; it holds no data, so it is matched by address
   const RAYDIUM_CPMM_LOCK_AUTH = '3f7GcQFG397GAaEnv51zR6tsTVihYRydnydDD1cXekxH';
+  // its account per CPMM lock: the LP still locked (u64; fees are paid out of it, so it shrinks) and the pool
+  const CPMM_LOCK = { size: 256, disc: [25, 10, 238, 197, 207, 234, 73, 22], left: 8, pool: 64 };
   const METEORA_DAMM1 = 'Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB'; // its lockEscrow accounts: 160 bytes, pool at 8
   /* Meteora DAMM v2 has no LP token: liquidity sits in position accounts, and a lock is an instruction that names the pool (its first
      account) and the amount (u128 at byte 8 of its data). Offsets in the raw pool account, amounts in the same unit. */
   const DAMM2 = { id: 'cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG', name: 'Meteora DAMM v2', size: 1112, a: 168, b: 200, total: 360 };
   const DAMM2_FOREVER = [165, 176, 125, 6, 231, 171, 186, 213]; // permanent_lock_position
   const DAMM2_TIMED = [[227, 62, 2, 252, 247, 10, 171, 185], [72, 19, 49, 204, 18, 122, 23, 90]]; // lock_position, lock_inner_position
+  /* Raydium CLMM has no LP token either: a lock hands a position to the lock program for good. The lock account names the pool and the
+     position, the position its price range (ticks) and liquidity, the pool its price and its two vaults. */
+  const CLMM = { id: 'CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK', name: 'Raydium CLMM', size: 1544, a: 73, b: 105, vaultA: 137, vaultB: 169, sqrtPrice: 253 };
+  const CLMM_LOCK = { size: 241, disc: [52, 23, 5, 7, 170, 90, 108, 213], pool: 41, position: 73 };
+  const CLMM_POSITION = { size: 281, pool: 41, tickLow: 73, tickHigh: 77, liquidity: 81 };
   const JUP_DISC = [244, 119, 183, 4, 73, 116, 135, 195];
   // vesting and token-lock contracts: the record names the mint it holds
   const VESTING = {
@@ -368,6 +375,18 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
   const u64At = (d, off) => (d.length >= off + 8 ? new DataView(d.buffer, d.byteOffset).getBigUint64(off, true) : null);
   const u128At = (d, off) => { const lo = u64At(d, off), hi = u64At(d, off + 8); return lo === null || hi === null ? null : (hi << 64n) | lo; };
   const startsWith = (d, bytes) => bytes.every((x, i) => d[i] === x);
+  const i32At = (d, off) => new DataView(d.buffer, d.byteOffset).getInt32(off, true);
+  /* Percent of what a CLMM pool holds that a position is worth at the current price. By worth, because the pool's own liquidity number
+     counts only the current price: a tiny position in a narrow range can be most of it. null when it cannot be told. */
+  const positionShare = (pool, position, vaultA, vaultB) => {
+    const L = Number(u128At(position, CLMM_POSITION.liquidity)), price = Number(u128At(pool, CLMM.sqrtPrice)) / 2 ** 64; // square root of the price
+    const low = 1.0001 ** (i32At(position, CLMM_POSITION.tickLow) / 2), high = 1.0001 ** (i32At(position, CLMM_POSITION.tickHigh) / 2);
+    const at = Math.min(Math.max(price, low), high);
+    const worth = L * (1 / at - 1 / high) * price * price + L * (at - low);
+    const pct = (100 * worth) / (Number(vaultA) * price * price + Number(vaultB));
+    return pct >= 0 && pct <= 101 ? Math.min(pct, 100) : null; // rounding can put a position that is the whole pool just over 100
+  };
+  const TOKEN_AMOUNT = 64; // offset of the balance in a token account
   const MINT_SUPPLY = 36; // offset of the supply in a token mint account
   const MIN_SHARE = 1; // percent of a pool's LP: a burn or lock below this protects nothing, so it is never counted as verified
   // raw accounts by address, null where none exists
@@ -390,22 +409,24 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
     const out = {};
     const mint = ctx.mint && isAddress(ctx.mint) ? ctx.mint : null;
     let poolsP = null;
-    const isDamm2 = (v) => !!v && v.owner === DAMM2.id && v.data.length === DAMM2.size && (keyAt(v.data, DAMM2.a) === mint || keyAt(v.data, DAMM2.b) === mint);
-    // this token's pools: lp, those with an LP token, and damm2, the Meteora DAMM v2 ones; null when they cannot be listed
+    // v is a pool of kind K (DAMM2 or CLMM) that trades this token
+    const isPool = (v, K) => !!v && v.owner === K.id && v.data.length === K.size && (keyAt(v.data, K.a) === mint || keyAt(v.data, K.b) === mint);
+    // this token's pools: lp, those with an LP token; damm2, the Meteora DAMM v2 ones; clmm, addresses of the Raydium CLMM ones; null when they cannot be listed
     const tokenPools = () => poolsP || (poolsP = (async () => {
       if (!mint || !Array.isArray(ctx.pools)) return null;
       const list = [...new Set(ctx.pools.filter((p) => isAddress(p)))].slice(0, 30);
-      if (!list.length) return { lp: [], damm2: [] };
+      if (!list.length) return { lp: [], damm2: [], clmm: [] };
       const acc = await rawAccounts(rpcUrl, list);
-      const found = [], damm2 = [];
+      const found = [], damm2 = [], clmm = [];
       for (const a of list) {
         const v = acc[a], L = v && LP_POOLS[v.owner];
-        if (isDamm2(v)) damm2.push({ pool: a, total: u128At(v.data, DAMM2.total) });
+        if (isPool(v, DAMM2)) damm2.push({ pool: a, total: u128At(v.data, DAMM2.total) });
+        if (isPool(v, CLMM)) clmm.push(a);
         if (!L) continue;
         const lp = keyAt(v.data, L.lp);
         if (lp && (keyAt(v.data, L.a) === mint || keyAt(v.data, L.b) === mint)) found.push({ pool: a, lpMint: lp, name: L.name, total: L.total ? u64At(v.data, L.total) : null, counted: !!L.total });
       }
-      return { lp: found, damm2 };
+      return { lp: found, damm2, clmm };
     })());
     const percentOf = (amount, total) => (total && amount <= total ? Number((amount * 1000000n) / total) / 10000 : null);
     /* Percent of the pool's LP, as of now, that `amount` raw units are; null when it cannot be told. A pool program that keeps no
@@ -420,6 +441,25 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
       return percentOf(amount, total);
     };
     const shareText = (pct, what = 'LP') => (pct === null ? 'what share of the pool that is could not be read' : `${pct < 0.01 ? 'under 0.01' : +pct.toFixed(2)}% of the pool's ${what}${pct < MIN_SHARE ? ', too little to count' : ''}`);
+    /* The CLMM position locks among these accounts: [{ pool, trades: whether the pool trades this token, pct }]. Throws when the RPC fails. */
+    const clmmLocks = async (keys) => {
+      const states = Object.values(await rawAccounts(rpcUrl, keys.filter((k) => isAddress(k)).slice(0, 100)))
+        .filter((v) => v && v.owner === RAYDIUM_LOCK && v.data.length === CLMM_LOCK.size && startsWith(v.data, CLMM_LOCK.disc))
+        .map((v) => ({ pool: keyAt(v.data, CLMM_LOCK.pool), position: keyAt(v.data, CLMM_LOCK.position) }));
+      const out = [];
+      for (const s of states.slice(0, 5)) {
+        const acc = await rawAccounts(rpcUrl, [s.pool, s.position]), pool = acc[s.pool], pos = acc[s.position];
+        const trades = isPool(pool, CLMM);
+        let pct = null;
+        if (trades && pos && pos.owner === CLMM.id && pos.data.length === CLMM_POSITION.size && keyAt(pos.data, CLMM_POSITION.pool) === s.pool) {
+          const vaults = [keyAt(pool.data, CLMM.vaultA), keyAt(pool.data, CLMM.vaultB)], held = await rawAccounts(rpcUrl, vaults);
+          const [a, b] = vaults.map((k) => (held[k] ? u64At(held[k].data, TOKEN_AMOUNT) : null));
+          if (a !== null && b !== null) pct = positionShare(pool.data, pos.data, a, b);
+        }
+        out.push({ pool: s.pool, trades, pct });
+      }
+      return out;
+    };
     const txClaim = async (sig, isBurn) => {
       sig = String(sig);
       if (!SIG_RE.test(sig)) return { value: sig, ok: false, why: 'not a signature' };
@@ -482,6 +522,9 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
       let listed;
       try { listed = await tokenPools(); } catch (e) { return { value: sig, ok: null, why: 'rpc: ' + (e.message || e) }; }
       if (!listed) return yes('transaction exists; what it locked is not checked');
+      // a lock in a pool Dexscreener does not list for this token
+      const otherPool = (K, pool, trades) => (trades ? yes(`locked liquidity of ${K.name} pool ${shortKey(pool)}, which trades this token but is not listed on Dexscreener`)
+        : no(`locked liquidity of ${K.name} pool ${shortKey(pool)}, which does not trade this token`));
       // lock on Meteora DAMM v2: an instruction, no token moves
       const locks = ixs.filter((ix) => ix.programId === DAMM2.id && typeof ix.data === 'string' && Array.isArray(ix.accounts)).map((ix) => {
         let d; try { d = b58bytes(ix.data); } catch (e) { return null; }
@@ -504,8 +547,16 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
         // not a listed pool: say whether it is at least a pool of this token
         let v;
         try { v = (await rawAccounts(rpcUrl, [locks[0].pool]))[locks[0].pool]; } catch (e) { return { value: sig, ok: null, why: 'rpc: ' + (e.message || e) }; }
-        return isDamm2(v) ? yes(`locked liquidity of ${DAMM2.name} pool ${shortKey(locks[0].pool)}, which trades this token but is not listed on Dexscreener`)
-          : no(`locked liquidity of ${DAMM2.name} pool ${shortKey(locks[0].pool)}, which does not trade this token`);
+        return otherPool(DAMM2, locks[0].pool, isPool(v, DAMM2));
+      }
+      // lock on Raydium CLMM: a position goes to the lock program, no LP token moves
+      if (keys.includes(RAYDIUM_LOCK) || ixs.some((ix) => ix.programId === RAYDIUM_LOCK)) {
+        let found;
+        try { found = await clmmLocks(keys); } catch (e) { return { value: sig, ok: null, why: 'rpc: ' + (e.message || e) }; }
+        const mine = found.filter((l) => l.trades && listed.clmm.includes(l.pool)).sort((a, b) => (b.pct || 0) - (a.pct || 0))[0];
+        if (mine) return yes(`a position in this token's ${CLMM.name} pool ${shortKey(mine.pool)} is locked for good, ${shareText(mine.pct, 'value')}`, mine.pct !== null && mine.pct >= MIN_SHARE);
+        const other = found.find((l) => l.trades) || found[0];
+        if (other) return otherPool(CLMM, other.pool, other.trades);
       }
       // lock elsewhere: LP of this token's pool deposited into an account a known lock program controls
       const pools = listed.lp;
@@ -514,16 +565,34 @@ const TOKEN_LEGACY = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
       for (const b of (tx.meta && tx.meta.preTokenBalances) || []) pre[b.accountIndex] = rawOf(b);
       const deposits = ((tx.meta && tx.meta.postTokenBalances) || []).map((b) => ({ b, p: pools.find((q) => q.lpMint === b.mint) })).filter(({ b, p }) => p && rawOf(b) > (pre[b.accountIndex] || 0n));
       if (!deposits.length) {
-        // a Raydium CLMM lock moves a position NFT, not LP tokens
-        if (keys.includes(RAYDIUM_LOCK) || ixs.some((ix) => ix.programId === RAYDIUM_LOCK)) return yes('Raydium lock transaction with no LP tokens of this token in it (a position lock); which pool is not checked');
+        // a transaction of the Raydium lock program with neither LP tokens nor a position lock that could be read
+        if (keys.includes(RAYDIUM_LOCK) || ixs.some((ix) => ix.programId === RAYDIUM_LOCK)) return yes('Raydium lock transaction with no LP tokens of this token in it; what it locked could not be read');
         return no("no LP token of this token's pools was deposited in this transaction");
       }
       // the amount this transaction added; the lock account may already hold LP other people locked
       const added = ({ b }) => rawOf(b) - (pre[b.accountIndex] || 0n);
       const ui = (raw, dec) => { const s = String(raw).padStart(dec + 1, '0'); return dec ? `${s.slice(0, -dec)}.${s.slice(-dec)}`.replace(/\.?0+$/, '') : s; };
+      // LP this transaction locked that is still there: fees and ended locks take LP out again
+      const stillLocked = async (d, isRaydium) => {
+        const vault = keys[d.b.accountIndex];
+        let left;
+        if (isRaydium) {
+          const acc = await rawAccounts(rpcUrl, keys.filter((k) => isAddress(k)).slice(0, 100));
+          const state = Object.values(acc).find((v) => v && v.owner === RAYDIUM_LOCK && v.data.length === CPMM_LOCK.size && startsWith(v.data, CPMM_LOCK.disc) && keyAt(v.data, CPMM_LOCK.pool) === d.p.pool);
+          left = state ? u64At(state.data, CPMM_LOCK.left) : added(d); // nothing but fees can leave this lock
+        } else {
+          const v = (await rawAccounts(rpcUrl, [vault]))[vault];
+          left = v ? u64At(v.data, TOKEN_AMOUNT) || 0n : 0n; // a closed vault holds nothing
+        }
+        return left < added(d) ? left : added(d);
+      };
       const locked = async (d, where) => {
         let pct;
-        try { pct = await lpShare(d.p, added(d), false); } catch (e) { return { value: sig, ok: null, why: 'rpc: ' + (e.message || e) }; }
+        try {
+          const left = await stillLocked(d, d.b.owner === RAYDIUM_CPMM_LOCK_AUTH);
+          if (!left) return yes(`LP of this token's ${d.p.name} pool ${shortKey(d.p.pool)} was locked in ${where}, but none of it is there any more`);
+          pct = await lpShare(d.p, left, false);
+        } catch (e) { return { value: sig, ok: null, why: 'rpc: ' + (e.message || e) }; }
         return yes(`locked ${ui(added(d), (d.b.uiTokenAmount && d.b.uiTokenAmount.decimals) || 0)} LP of this token's ${d.p.name} pool ${shortKey(d.p.pool)} in ${where}, ${shareText(pct)}`, pct !== null && pct >= MIN_SHARE);
       };
       const raydium = deposits.find(({ b }) => b.owner === RAYDIUM_CPMM_LOCK_AUTH);
